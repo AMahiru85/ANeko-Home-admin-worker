@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "aneko-admin",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-12",
+  "assets": {
+    "directory": "./dist",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "aneko-admin-db",
+    // Replace with the remote database UUID before deploying.
+    "database_id": "00000000-0000-0000-0000-000000000000",
+    "preview_database_id": "aneko-admin-local",
+    "migrations_dir": "migrations"
+  }],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "aneko-admin-files" }],
+  // Optional: enable Email Sending and set MAIL_FROM before enabling this binding.
+  // "send_email": [{ "name": "EMAIL" }],
+  "vars": { "SITE_ORIGIN": "" }
+}
