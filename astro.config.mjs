@@ -4,6 +4,7 @@ import vue from '@astrojs/vue';
 
 export default defineConfig({
   integrations: [vue()],
+  build: { assets: 'admin/_astro' },
   markdown: { syntaxHighlight: false },
   devToolbar: { enabled: false },
   security: {

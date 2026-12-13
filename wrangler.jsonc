@@ -2,6 +2,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "aneko-home-admin-worker",
   "main": "worker/index.ts",
+  // Dashboard routes: example.com/admin/* and example.com/api/*.
   "compatibility_date": "2026-12-12",
   "assets": {
     "directory": "./dist",

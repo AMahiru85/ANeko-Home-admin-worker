@@ -9,6 +9,7 @@
     "dev:web": "astro dev",
     "dev:api": "wrangler dev -c wrangler.storage.jsonc --local --ip 127.0.0.1 --port 8788 --local-upstream 127.0.0.1:8787 --upstream-protocol http --assets public",
     "preview": "wrangler dev -c wrangler.storage.jsonc --local --ip 127.0.0.1 --port 8787",
+    "preview:site": "node scripts/local.js && pnpm db:local && pnpm run preview --local-upstream 127.0.0.1:4321 --upstream-protocol http",
     "db:local": "wrangler d1 migrations apply DB -c wrangler.storage.jsonc --local",
     "db:remote": "wrangler d1 migrations apply DB -c wrangler.storage.jsonc --remote",
     "check": "astro check && vue-tsc && wrangler types worker/runtime.d.ts --include-env false && tsc -p worker",

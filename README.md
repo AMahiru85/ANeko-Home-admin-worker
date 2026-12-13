@@ -2,7 +2,7 @@
 
 与个人主页采用相同的 Astro 7、Vue 3、严格模式 TypeScript、Lucide 和原生 CSS，独立维护、构建和部署。无需检出前端仓库。
 
-- `src/pages/index.astro`：后台入口。`src/components/` 中的 Vue 组件在浏览器加载后请求数据。
+- `src/pages/admin.astro`：后台入口 `/admin/`。`src/components/` 中的 Vue 组件在浏览器加载后请求数据。
 - `src/styles/`、`public/`：样式、字体、图标和响应头。Astro 构建时生成脚本和样式的 CSP 哈希，`public/_headers` 保留禁止嵌入等响应头。
 - `src/lib/`：管理 API 客户端、列表与编辑状态、页面和 Worker 共用的数据类型。
 - `worker/index.ts`：Cloudflare Worker 入口。Hono 仅用于 `/api/*` 路由，其他静态资源从 `dist/` 提供，邮件走 Worker 的 `email` 入口。
@@ -24,7 +24,7 @@ pnpm dev
 
 首次启动会在 `.dev.vars` 不存在时创建它。登录时使用其中的 `ADMIN` 值，不要输入变量名。已有配置不会被覆盖。
 
-`pnpm dev` 应用本地 D1 迁移并同时启动 Astro 和 Wrangler。打开 `http://127.0.0.1:8787/`，页面支持热更新，`/api` 代理至本地 Worker 的 `8788` 端口。开发、预览、测试和迁移使用 `wrangler.storage.jsonc`，不要用它部署。修改绑定后重启开发服务。本地数据只在 `.wrangler/state/` 持久化，不会随部署上传。
+`pnpm dev` 应用本地 D1 迁移并同时启动 Astro 和 Wrangler。打开 `http://127.0.0.1:8787/admin/`，页面支持热更新，`/api` 代理至本地 Worker 的 `8788` 端口。开发、预览、测试和迁移使用 `wrangler.storage.jsonc`，不要用它部署。修改绑定后重启开发服务。本地数据只在 `.wrangler/state/` 持久化，不会随部署上传。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -32,6 +32,7 @@ pnpm dev
 | `pnpm test` | 在独立的临时 D1/R2 环境中运行接口测试。 |
 | `pnpm build` | Astro 静态构建和 Wrangler 部署预检，不上传。 |
 | `pnpm preview` | 停止开发服务后，用本地 Worker 在 `8787` 端口同时预览构建产物和 API。 |
+| `pnpm preview:site` | 先 `pnpm build`，再运行此命令。由前端代理到本地 Worker，统一从 `http://127.0.0.1:4321/admin/` 登录。 |
 
 ## 首次部署
 
@@ -39,7 +40,7 @@ pnpm dev
 
 1. 在 Workers Builds 连接本仓库，Worker 名称 `aneko-home-admin-worker`，根目录 `/`，构建命令 `pnpm build`，部署命令 `npx wrangler deploy`。也可在本地登录 Wrangler 后执行 `pnpm run deploy`。未绑定时登录页和 `GET /api/health` 可访问，数据接口返回 503。
 2. 打开该 Worker 的「绑定」页面，添加 D1 数据库，变量名填 `DB`。选用已有数据库或新建空库，按下文初始化表。数据库和桶的实际名称可自选，**绑定变量名区分大小写**。
-3. 在「设置 → 变量和机密」添加密钥 `ADMIN`（Secret，8 到 256 个字符，建议至少 32 位随机字符，勿复用本地密钥）。保存并部署后即可登录和管理博客。要对接个人主页，再添加文本变量 `SITE_ORIGIN`，例如 `https://www.example.com`，不带路径和末尾斜杠。留空不接受其他来源，不要使用 `*`。
+3. 在「设置 → 变量和机密」添加密钥 `ADMIN`（Secret，8 到 256 个字符，建议至少 32 位随机字符，勿复用本地密钥）。保存并部署后即可在 `/admin/` 登录和管理博客。同域名时不需要设置 `SITE_ORIGIN`；只有跨域访问时才设置为允许的精确来源。
 4. 需要上传、预览、下载、删除文件或收信时，在「绑定」添加 R2 存储桶，变量名填 `BUCKET`，保存并部署。桶必须保持私有，不要开通公共访问或绑定公共域名。
 
 生产配置通过 `unsafe.metadata.keep_bindings` 请求在后续部署中沿用控制台的 D1、R2、变量和密钥。Wrangler 会提示 `unsafe` 是实验性字段；预检显示 `No bindings found` 表示本地生产配置未声明资源，不代表远端没有绑定。升级 Wrangler 后请复核绑定。
@@ -55,7 +56,17 @@ pnpm dev
 
 ## 对接前台
 
-在**个人主页项目**的构建环境设置 `API_URL=https://admin.example.com/api`，然后重新构建主页。本地使用 `API_URL=http://127.0.0.1:8787/api`，对应默认的前台来源 `http://127.0.0.1:4321`。不要把管理密钥放在前台。为让私人邮箱共享登录会话，线上推荐使用同一主域名下的 HTTPS 子域名，先在后台登录。不同站点的请求不会携带 Strict Cookie。
+两个仓库仍然独立部署。将 `example.com` 换成开启 Cloudflare 代理的实际域名，在各自 Worker 的「设置 → 域和路由」添加以下 **路由**，保留路径前缀：
+
+| 路由 | Worker |
+| --- | --- |
+| `example.com/*` | `aneko-home` |
+| `example.com/admin/*` | `aneko-home-admin-worker` |
+| `example.com/api/*` | `aneko-home-admin-worker` |
+
+`/admin/` 的页面和全部静态资源都在 `dist/admin/`，接口仍使用 `/api/*`。前端处理 `/admin` 到 `/admin/` 的跳转。前端构建变量 `API_URL` 默认 `/api`，若以前配置了独立域名，请移除旧值并重新构建。登录后同源的 `/mail/` 会携带会话 Cookie。不要把 `ADMIN` 放到前端。
+
+本地联调时不要同时启动 `pnpm dev` 和 `pnpm preview:site`。在后台运行 `pnpm build`、`pnpm preview:site`，在前端仓库运行 `pnpm dev`，统一使用 `http://127.0.0.1:4321` 访问。`preview:site` 将本地 Worker 看到的来源设为此地址，以便正确校验登录来源及生成媒体链接。
 
 | 方法与路径 | 说明 |
 | --- | --- |

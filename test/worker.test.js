@@ -84,6 +84,20 @@ test('D1 alone supports login and posts; missing R2 blocks file changes and inco
   }
 });
 
+test('same-origin admin and mailbox share a session without SITE_ORIGIN', async () => {
+  const local = { ...env, SITE_ORIGIN: undefined };
+  const login = await call('session', 'POST', { key }, {}, local);
+  assert.equal(login.status, 204);
+  const session = login.headers.get('set-cookie');
+  assert.match(session, /Path=\/;/i);
+  const headers = { cookie: session.split(';')[0] };
+  for (const path of ['admin/summary', 'mail/messages']) {
+    assert.equal((await call(path, 'GET', null, headers, local)).status, 200);
+  }
+  assert.equal((await call('session', 'POST', { key }, { Origin: frontend }, local)).status, 403);
+  assert.equal((await call('session', 'DELETE', null, headers, local)).status, 204);
+});
+
 test('anonymous, allowed origins and session lifetime', async () => {
   assert.equal((await call('admin/summary')).status, 401);
   assert.equal((await call('mail/messages')).status, 401);

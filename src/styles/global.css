@@ -1,6 +1,6 @@
 @font-face {
   font-family: Lemi;
-  src: url('/fonts/lemi-crayon.woff2') format('woff2');
+  src: url('/admin/fonts/lemi-crayon.woff2') format('woff2');
   font-display: swap;
 }
 :root {

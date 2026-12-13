@@ -45,7 +45,7 @@ onMounted(() => start());
 <template>
   <div v-if="!summary" class="gate">
     <form v-if="!pending || key" @submit.prevent="start(true)">
-      <h1 class="brand"><img src="/favicon.ico" alt="">ANeko</h1>
+      <h1 class="brand"><img src="/admin/favicon.ico" alt="">ANeko</h1>
       <label>管理密钥<input v-model.trim="key" type="password" autocomplete="current-password" autofocus required minlength="8" maxlength="256"></label>
       <p class="error" v-if="error" role="alert">{{ error }}</p>
       <button class="primary" :disabled="pending">{{ pending ? '登录中' : '登录' }}<ArrowRight /></button>
@@ -53,7 +53,7 @@ onMounted(() => start());
   </div>
   <div v-else class="shell">
     <nav aria-label="内容管理">
-      <button class="brand" title="返回博客" @click="go('blog')"><img src="/favicon.ico" alt=""><span>ANeko</span></button>
+      <button class="brand" title="返回博客" @click="go('blog')"><img src="/admin/favicon.ico" alt=""><span>ANeko</span></button>
       <div class="sections">
         <button v-for="[id, label, icon] in sections" :key="id" :aria-label="label" :title="label" :aria-current="section === id" @click="go(id)">
           <component :is="icon" /><span>{{ label }}</span><small>{{ summary.counts[id] }}</small>
