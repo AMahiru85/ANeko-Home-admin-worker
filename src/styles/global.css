@@ -29,6 +29,7 @@ body { font-size-adjust: .66 }
 :lang(en) { font-size-adjust: .73 }
 body, h1, h2, h3, p, dl, dd { margin: 0 }
 button, input, textarea { color: inherit; background: transparent; padding: 0; border: 0; font: inherit; font-size-adjust: inherit }
+a, button, [role="button"] { -webkit-tap-highlight-color: transparent }
 button, a { cursor: pointer; transition: background-color .18s, color .18s, scale .2s var(--ease); display: inline-flex; align-items: center; gap: 9px; border-radius: var(--radius) }
 button:disabled { opacity: .55; cursor: default }
 button:enabled:hover, a:hover { color: var(--ink) }
