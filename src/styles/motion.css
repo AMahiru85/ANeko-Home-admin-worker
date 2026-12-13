@@ -34,7 +34,6 @@
   button:enabled:active, a:active { scale: .97 }
   .sort:active, .line:active, .items button:active { scale: .99 }
   @media (hover: hover) {
-    .editor header button:hover { background: var(--hover) }
     .language-trigger:hover svg, .sections button:hover svg { scale: 1.1 }
     .line:hover svg, .logout:hover svg, .gate .primary:hover svg { translate: 3px 0 }
     .gallery button:hover img { scale: 1.035 }

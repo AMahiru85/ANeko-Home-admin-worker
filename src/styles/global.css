@@ -1,5 +1,5 @@
 @font-face {
-  font-family: Lemi;
+  font-family: 'Lemi Crayon';
   src: url('/admin/fonts/lemi-crayon.woff2') format('woff2');
   font-display: swap;
 }
@@ -7,175 +7,204 @@
   --paper: #f6f6f6;
   --text: #474747;
   --ink: #292929;
-  --quiet: #707371;
-  --line: 1px solid #2929291c;
-  --hover: #23262309;
-  --accent: #e1ede6;
+  --prose: #626262;
+  --quiet: #696969;
+  --surface: #fff;
+  --divider: 1px solid rgb(41 41 41 / .1);
+  --hover: rgb(41 41 41 / .03);
+  --selection: rgb(41 41 41 / .06);
+  --radius: 15px;
+  --dialog-radius: 28px;
   --ease: cubic-bezier(.22, 1, .36, 1);
-  font: 16px/1.55 Lemi, 'Microsoft YaHei', sans-serif;
+  font: 15px/1.55 'Lemi Crayon', 'Klee One', 'Yu Kyokasho', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   color: var(--text);
   background: var(--paper);
   scrollbar-gutter: stable;
 }
 * { box-sizing: border-box }
-body { font-size-adjust: .61 }
+body { font-size-adjust: .66 }
+:lang(en) { font-size-adjust: .73 }
 body, h1, h2, h3, p, dl, dd { margin: 0 }
 button, input, textarea { color: inherit; background: transparent; padding: 0; border: 0; font: inherit; font-size-adjust: inherit }
-button, a { cursor: pointer; transition: background-color .18s, color .18s, scale .2s var(--ease); display: inline-flex; align-items: center; gap: 9px }
+button, a { cursor: pointer; transition: background-color .18s, color .18s, scale .2s var(--ease); display: inline-flex; align-items: center; gap: 9px; border-radius: var(--radius) }
 button:disabled { opacity: .55; cursor: default }
 button:enabled:hover, a:hover { color: var(--ink) }
 a { text-decoration: none; color: inherit }
-:focus-visible { outline: 2px solid #788d80; outline-offset: 3px }
+:focus-visible { outline: 2px solid var(--quiet); outline-offset: 2px }
+::placeholder { color: var(--quiet) }
 .lucide { flex: none; pointer-events: none; width: 18px; height: 18px; stroke-width: 1.5 }
 img { display: block; max-width: 100%; object-fit: cover }
 small, time, .state { font-size: 13px; color: var(--quiet) }
 h1, h2, h3 { font-weight: 400; color: var(--ink) }
-h1 { font-size: 30px }
+h1 { font-size: 28px; white-space: nowrap }
 h2, h3 { font-size: 19px; overflow-wrap: anywhere }
 header, h2, footer, .filters, .actions, .line { display: flex; align-items: center; justify-content: space-between; gap: 14px }
-.shell { display: grid; grid-template-columns: 210px minmax(0,1fr); max-width: 1520px; margin: auto; min-height: 100svh }
-nav { position: sticky; top: 0; height: 100svh; border-right: var(--line); display: flex; flex-direction: column; padding: 40px 18px 28px; gap: 50px; overflow-y: auto }
-.brand { display: flex; align-items: center; color: var(--ink); font-size: 24px; padding: 0 14px; gap: 12px }
+.shell { --top: 52px; display: grid; grid-template-columns: 224px minmax(0,1fr); max-width: 1520px; margin: auto; min-height: 100svh }
+nav { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; padding: var(--top) 12px 32px 32px; gap: 36px; overflow-y: auto }
+.brand { display: flex; align-items: center; color: var(--ink); font-size: 24px; font-size-adjust: none; padding: 0 14px; gap: 12px; min-height: 44px }
 .brand img { width: 32px; height: 32px; border-radius: 50% }
-.sections { --gap: 6px; position: relative; isolation: isolate; display: flex; flex-direction: column; gap: var(--gap) }
+.sections { --size: 48px; --gap: 6px; position: relative; isolation: isolate; display: flex; flex-direction: column; gap: var(--gap); color: var(--prose) }
 .sections::before {
-  content: ''; position: absolute; inset: 0 0 auto; height: 44px; background: var(--accent); border-radius: 6px;
+  content: ''; position: absolute; inset: 0 0 auto; height: var(--size); background: var(--surface); border-radius: var(--radius);
   z-index: -1; transform: translateY(calc(var(--active) * (100% + var(--gap)))); transition: transform .38s var(--ease);
 }
-.sections button, .logout { min-height: 44px; padding: 0 15px; gap: 13px; border-radius: 6px }
-.sections button:not([aria-current=true]):hover, .logout:hover, .line:hover, .items button:hover { background: var(--hover) }
-.sections button[aria-current=true] { color: #2f4e38 }
+.sections button, .logout { height: var(--size, 48px); flex: none; padding: 0 16px; gap: 13px }
+.sections button:not([aria-current=true]):hover, .logout:hover, .items button:hover { background: var(--hover) }
+.sections button[aria-current=true] { color: var(--ink) }
 .sections small { margin-left: auto }
-.logout { margin-top: auto; font-size: 15px; color: var(--quiet) }
+.logout { margin-top: auto; color: var(--quiet) }
 .workspace { min-width: 0; position: relative; overflow: clip; --step: 22px }
 .workspace.backward { --step: -22px }
-main { width: 100%; max-width: 1060px; margin: 0 auto; padding: 62px 7% 68px; min-width: 0 }
+main { width: 100%; max-width: 1060px; margin: 0 auto; padding: var(--top) 7% 68px; min-width: 0 }
 header { margin-bottom: 32px }
-.search { display: flex; align-items: center; gap: 10px; width: 178px; color: var(--quiet); font-size: 15px }
-.search input { min-width: 0; width: 100%; height: 36px }
-.primary { color: #fafafa; background: #4a514d; border-radius: 6px; min-height: 40px; padding: 0 17px; font-size: 15px; white-space: nowrap; justify-content: center }
-.primary:enabled:hover { background: #363f39; color: #fff }
-.filters { gap: 26px; justify-content: start; border-bottom: var(--line); margin-bottom: 22px; color: var(--quiet); font-size: 15px; overflow-x: auto; scrollbar-width: thin }
-.filters button { position: relative; height: 45px; white-space: nowrap; max-width: 240px; flex-shrink: 0; overflow: hidden }
-.filters [aria-pressed]::after { content: ''; position: absolute; inset: auto 0 0; height: 2px; background: var(--text); transform: scaleX(0); transition: transform .26s var(--ease) }
+.actions { min-width: 0; gap: 10px }
+.search { display: flex; align-items: center; gap: 9px; width: 196px; min-width: 0; padding: 0 14px; border-radius: var(--radius); background: var(--hover); color: var(--quiet); font-size: 14px; transition: background-color .18s }
+.search input { min-width: 0; width: 100%; height: 44px; color: var(--text); outline: none }
+.search:focus-within { background: var(--surface); outline: 1px solid var(--quiet) }
+.primary { color: var(--paper); background: var(--text); min-height: 44px; padding: 0 18px; white-space: nowrap; justify-content: center }
+.primary:enabled:hover { background: var(--ink); color: var(--surface) }
+header .primary { background: var(--surface); color: var(--text) }
+header .primary:enabled:hover { background: var(--selection); color: var(--ink) }
+.filters { gap: 24px; justify-content: start; margin-bottom: 24px; color: var(--quiet); font-size: 14px; overflow-x: auto; scrollbar-width: thin }
+.filters button { position: relative; height: 40px; white-space: nowrap; max-width: 240px; flex-shrink: 0; overflow: hidden; border-radius: 0; outline-offset: -2px }
+.filters [aria-pressed]::after { content: ''; position: absolute; inset: auto 0 3px; height: 1px; background: var(--quiet); transform: scaleX(0); transition: transform .26s var(--ease) }
 .filters [aria-pressed=true] { color: var(--ink) }
 .filters [aria-pressed=true]::after { transform: scaleX(1) }
 .sort { margin-left: auto }
 .sort.reverse svg { rotate: 180deg }
 .sort svg, .line svg, h2 .lucide { width: 15px; height: 15px }
 .year { display: grid; grid-template-columns: 110px minmax(0,1fr); margin-top: 22px }
-.year h2 { height: 64px; color: var(--quiet); font-size: 17px }
-.line { width: 100%; min-height: 64px; text-align: left; gap: 28px; padding: 9px 8px }
-.line + .line { border-top: var(--line) }
+.year h2 { height: 58px; color: var(--quiet); font-size: 15px }
+.line { position: relative; width: 100%; min-height: 58px; text-align: left; gap: 28px; padding: 12px 0 }
+.line + .line::before { content: ''; position: absolute; inset: 0 0 auto; border-top: var(--divider) }
+.year:has(.line:is(:hover, :focus-visible)) .line:not(:hover, :focus-visible) { color: var(--quiet) }
 .line span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .line time { min-width: 62px; text-align: right; white-space: nowrap }
-.line svg { color: #949794 }
-.state { display: inline-flex; align-items: center; gap: 8px; flex: none; min-width: 60px; color: #617469 }
+.line svg { color: #949494 }
+.state { display: inline-flex; align-items: center; gap: 8px; flex: none; min-width: 60px }
 .state:before, .items i { content: ''; height: 6px; width: 6px; background: #8eaa96; border-radius: 50%; flex-shrink: 0 }
-.state.draft, .star { color: #8a6b49 }
 .draft:before { background: #c0a380 }
 .inspector, .items { display: grid; grid-template-columns: minmax(0,1fr) }
-.inspector { align-items: start; gap: 30px }
+.inspector { align-items: start; gap: clamp(24px, 4vw, 52px) }
 .inspector.selected { grid-template-columns: minmax(0,1fr) minmax(260px,30%) }
 .mailbox.selected { grid-template-columns: minmax(0,2fr) minmax(320px,3fr) }
-.items { gap: 3px }
-.items button { padding: 10px 15px; line-height: 1.5; min-width: 0; gap: 14px; text-align: left; overflow-wrap: anywhere; border-radius: 5px; font-size: 15px }
-.items button[aria-pressed=true] { background: #e3eae6 }
+.items { gap: 5px }
+.items button { padding: 12px 15px; line-height: 1.5; min-width: 0; gap: 14px; text-align: left; overflow-wrap: anywhere }
+.items button[aria-pressed=true] { background: var(--surface); color: var(--ink) }
 .items button > small { margin-left: auto; white-space: nowrap }
 .items button span { flex: 1 }
 .items span small { display: block; margin-bottom: 6px }
 .items span svg { width: 13px; height: 13px; margin-right: 5px; vertical-align: middle }
-.items img { width: 48px; height: 48px; border-radius: 3px }
-.gallery { grid-template-columns: repeat(auto-fill,minmax(min(100%,136px),1fr)); gap: 14px 11px }
-.gallery button { padding: 5px; display: block; font-size: 14px }
-.gallery img { width: 100%; aspect-ratio: 1.24; height: auto; margin-bottom: 6px; object-position: 50% 34%; border-radius: 4px }
-.gallery button span { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; padding: 0 1px }
-.gallery button[aria-pressed=true] { outline: 1px solid #8fa696 }
-aside { border-left: var(--line); padding-left: 28px; min-width: 0; position: sticky; top: 18px; overflow-wrap: anywhere }
-aside h2 { font-size: 17px; margin-bottom: 14px }
+.items img { width: 48px; height: 48px; border-radius: var(--radius); flex: none }
+.gallery { grid-template-columns: repeat(auto-fill,minmax(min(100%,136px),1fr)); gap: 14px 8px }
+.gallery button { padding: 6px; display: block; font-size: 14px; border-radius: calc(var(--radius) + 6px) }
+.gallery img { width: 100%; aspect-ratio: 1.24; height: auto; margin-bottom: 8px; object-position: 50% 34% }
+.gallery button span { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; padding: 0 5px 3px }
+aside { min-width: 0; position: sticky; top: 18px; overflow-wrap: anywhere }
+aside h2 { font-size: 17px; margin-bottom: 12px }
 aside h3 { margin: 18px 0 8px }
-aside p { margin-top: 18px; white-space: pre-wrap; line-height: 1.9; font-size: 15px }
-.enlarge { width: 100%; cursor: zoom-in }
-.enlarge img { width: 100%; max-height: 285px; object-fit: contain }
+aside p { margin-top: 18px; white-space: pre-wrap; line-height: 1.9; color: var(--prose) }
+.enlarge { width: 100%; justify-content: center; cursor: zoom-in }
+.enlarge img { max-height: 285px; border-radius: 20px }
 dl { display: grid; grid-template-columns: 74px 1fr; font-size: 14px; gap: 12px; margin-top: 24px }
 dt { color: var(--quiet) }
 dd { text-align: right; overflow-wrap: anywhere }
-.mailbox textarea { width: 100%; border-block: var(--line); padding: 14px 0; margin-top: 18px; resize: vertical }
+.mailbox textarea { display: block; width: 100%; background: var(--surface); border-radius: var(--radius); padding: 14px 16px; margin-top: 20px; resize: vertical }
 .mailbox footer { flex-wrap: wrap; font-size: 14px }
 .mailbox footer small { margin-right: auto }
-.mailbox .actions { justify-content: start; gap: 20px }
-.star { fill: #eee4da }
-dialog { border: 0; border-radius: 8px; background: var(--paper); padding: 0; color: inherit; max-width: 92vw; max-height: 92svh }
-dialog::backdrop { background: rgb(34 37 34 / .32) }
-dialog > img { max-height: 90svh; cursor: zoom-out }
-.editor { width: min(720px,92vw); padding: 30px 38px }
-.editor .headline { width: 100%; font-size: 23px; margin: 20px 0 12px }
-.editor textarea { width: 100%; height: min(350px,39svh); resize: vertical; line-height: 1.9 }
-.editor header { border-bottom: var(--line); padding-bottom: 10px; margin: -6px 0 18px }
+.mailbox .actions { justify-content: start; gap: 6px }
+.star { color: #8a6b49; fill: #eee4da }
+:is(.editor header, aside h2, .mailbox .actions) button, aside a, .danger { flex: none; width: 40px; height: 40px; justify-content: center }
+:is(.editor header, aside h2) button, .danger { border-radius: 50% }
+.mailbox .actions button, aside a { background: var(--surface) }
+:is(.editor header, aside h2, .mailbox .actions) button:enabled:hover, aside a:hover, .danger:enabled:hover { background: var(--selection) }
+dialog { border: 0; border-radius: var(--dialog-radius); background: var(--paper); padding: 0; color: inherit; max-width: 92vw; max-height: 92svh; box-shadow: 0 16px 60px rgb(41 41 41 / .1); scrollbar-width: thin }
+dialog::backdrop { background: rgb(41 41 41 / .22); backdrop-filter: blur(4px) }
+dialog > img { max-width: 92vw; max-height: 90svh; cursor: zoom-out }
+.editor { width: min(720px,92vw); padding: 30px 36px }
+.editor .headline { width: 100%; font-size: 22px; margin: 24px 0 12px; color: var(--ink) }
+.editor textarea { display: block; width: 100%; height: min(330px,37svh); resize: vertical; line-height: 1.9; color: var(--prose) }
+.editor :is(.headline, textarea) { border-radius: var(--radius); outline-offset: 6px }
+.editor header { margin: -6px 0 20px }
 .editor header .actions { gap: 2px; margin-right: -10px }
-.editor header button { justify-content: center; width: 40px; height: 40px; border-radius: 50% }
-.editor .language-trigger svg { width: 20px; height: 20px; color: #374151 }
-.properties { display: grid; gap: 20px; grid-template-columns: 150px 2fr 1fr }
-form label:not(.check) { display: grid; min-width: 0; font-size: 14px; color: var(--quiet); gap: 6px }
-form label input:not([type=checkbox]), input[type=file] { width: 100%; min-width: 0; font-size: 16px; border-bottom: var(--line); padding: 4px 0; color: var(--text) }
+.editor .language-trigger svg { width: 20px; height: 20px }
+.properties { display: grid; gap: 14px; grid-template-columns: 178px 2fr 1fr }
+form label:not(.check) { display: grid; min-width: 0; font-size: 14px; color: var(--quiet); gap: 8px }
+form label input:not([type=checkbox]), input[type=file] { width: 100%; min-width: 0; min-height: 44px; font-size: 15px; background: var(--surface); border-radius: var(--radius); padding: 8px 14px; color: var(--text) }
+input[type=file] { padding: 5px; font-size: 14px; color: var(--quiet) }
+input::file-selector-button { font: inherit; color: var(--text); border: 0; border-radius: calc(var(--radius) - 5px); background: var(--selection); padding: 6px 12px; margin-right: 10px; cursor: pointer }
 .file-form { width: min(460px,92vw) }
-.file-form label { margin-top: 16px }
+.file-form .copy label { margin-top: 16px }
 footer { margin-top: 22px }
-footer .check { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 0 auto; accent-color: #607969; cursor: pointer }
+footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; cursor: pointer; min-height: 44px; white-space: nowrap }
+.check input { appearance: none; margin: 0; width: 36px; height: 22px; padding: 3px; border-radius: 11px; background: #b4b4b4; cursor: pointer; transition: background-color .2s }
+.check input::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); transition: translate .24s var(--ease) }
+.check input:checked { background: var(--text) }
+.check input:checked::before { translate: 14px 0 }
+@media (forced-colors: active) {
+  .check input { appearance: auto }
+  .check input::before { display: none }
+}
 .gate { display: grid; place-items: center; min-height: 100svh }
 .gate form { width: min(320px,82vw); padding-bottom: 9svh }
-.gate h1 { padding: 0; margin-bottom: 38px; font-size: 29px }
-.gate .primary { width: 100%; margin-top: 22px }
+.gate h1 { padding: 0; margin-bottom: 34px; font-size: 29px; justify-content: center }
+.gate input, .gate .primary { height: 48px }
+.gate .primary { width: 100%; margin-top: 18px }
 .empty { color: var(--quiet); text-align: center; padding-top: 70px }
 .error, .danger { color: #9a5043; font-size: 14px }
 .error { margin-top: 14px }
 @media (max-width: 980px) {
-  .shell { grid-template-columns: 168px minmax(0,1fr) }
+  .shell { grid-template-columns: 176px minmax(0,1fr) }
   nav { padding-inline: 12px }
   .year { grid-template-columns: 80px minmax(0,1fr) }
   .line { gap: 14px }
   main { padding-inline: 5% }
-  .search { width: 134px }
+  .search { width: 166px }
+  .inspector { gap: 24px }
 }
 @media (max-width: 800px) {
+  :root { --radius: 13px; --dialog-radius: 24px }
   .shell { display: block; padding: 0 5% }
-  nav { position: static; flex-direction: row; justify-content: space-between; align-items: center; padding: 0; gap: 0; height: 76px; border: 0; border-bottom: var(--line) }
-  .sections { --gap: 3px; --size: 38px; flex-direction: row }
-  .sections::before { width: var(--size); height: 100%; transform: translateX(calc(var(--active) * (100% + var(--gap)))) }
-  .sections button, .logout { width: var(--size, 38px); min-height: 38px; justify-content: center; padding: 0; margin: 0; flex-shrink: 0 }
+  nav { position: static; flex-direction: row; justify-content: space-between; align-items: center; padding: 0; gap: 0; height: 76px }
+  .sections { --gap: 4px; --size: 40px; flex-direction: row }
+  .sections::before { width: var(--size); transform: translateX(calc(var(--active) * (100% + var(--gap)))) }
+  .sections button, .logout { width: var(--size, 40px); justify-content: center; padding: 0; margin: 0 }
   .sections span, .sections small, .logout span { display: none }
   .brand { font-size: 20px; padding: 0; gap: 7px }
   .brand img { width: 26px; height: 26px }
   .workspace { margin-inline: -5vw; padding-inline: 5vw }
-  main { padding: 26px 0 60px }
-  h1 { font-size: 25px }
+  main { padding: 20px 0 60px }
+  h1 { font-size: 24px }
   header { margin-bottom: 18px; gap: 8px }
-  header h1 { white-space: nowrap }
-  .actions { gap: 12px }
-  .search { width: 114px; font-size: 14px; gap: 4px }
-  .primary { padding: 0 10px; font-size: 14px; gap: 4px; min-height: 36px }
-  .filters { font-size: 14px; gap: 16px; margin-bottom: 14px }
+  .actions { gap: 8px }
+  .search { gap: 6px; padding-inline: 10px }
+  .search input { height: 40px }
+  .primary { padding: 0 12px; font-size: 14px; gap: 6px; min-height: 40px }
+  .filters { gap: 16px; margin-bottom: 16px }
   .year { display: block; margin: 0 0 12px }
-  .year h2 { height: 38px; font-size: 15px }
-  .line { font-size: 15px; padding: 9px 0; gap: 12px; min-height: 58px }
+  .year h2 { height: 38px }
+  .line { gap: 12px }
   .line svg { display: none }
   .line .state { min-width: 48px; gap: 5px }
   .line time { min-width: 50px }
   .inspector, .inspector.selected { display: block }
   .inspector.selected .items { display: none }
-  aside { border-left: 0; padding: 0 }
   .editor { padding: 22px }
-  .editor .headline { font-size: 18px }
+  .editor .headline { font-size: 19px }
+  .editor footer { gap: 10px }
   .properties { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px }
   .properties label:nth-child(2) { grid-row: 2; grid-column: span 2 }
+  .properties input[type=date] { padding-inline: 8px; font-size: 14px }
   .gallery { gap: 12px 8px }
 }
-@media (max-width: 380px) {
-  .filters { gap: 12px }
-  .search { width: 95px }
-  .sections { --size: 34px }
+@media (max-width: 400px) {
+  .filters { gap: 12px; font-size: 13px }
+  .search { font-size: 13px }
   .gallery { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .editor { padding: 16px }
-  .filters button, .primary { font-size-adjust: .55 }
+  .editor { padding: 18px 16px }
+  .editor footer { gap: 6px; font-size: 14px }
   .brand span { display: none }
 }
