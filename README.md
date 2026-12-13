@@ -39,20 +39,21 @@ pnpm dev
 **先部署 Worker，再在 Cloudflare 控制台绑定资源。** 生产配置 `wrangler.jsonc` 不指定数据库 ID 或桶名，不会在部署时创建 D1 或 R2。
 
 1. 在 Workers Builds 连接本仓库，Worker 名称 `aneko-home-admin-worker`，根目录 `/`，构建命令 `pnpm build`，部署命令 `npx wrangler deploy`。也可在本地登录 Wrangler 后执行 `pnpm run deploy`。未绑定时登录页和 `GET /api/health` 可访问，数据接口返回 503。
-2. 打开该 Worker 的「绑定」页面，添加 D1 数据库，变量名填 `DB`。选用已有数据库或新建空库，按下文初始化表。数据库和桶的实际名称可自选，**绑定变量名区分大小写**。
-3. 在「设置 → 变量和机密」添加密钥 `ADMIN`（Secret，8 到 256 个字符，建议至少 32 位随机字符，勿复用本地密钥）。保存并部署后即可在 `/admin/` 登录和管理博客。同域名时不需要设置 `SITE_ORIGIN`；只有跨域访问时才设置为允许的精确来源。
+2. 打开该 Worker 的「绑定」页面，添加已有或新建的 D1 数据库，变量名填 `DB`。数据库和桶的实际名称可自选，**绑定变量名区分大小写**。
+3. 在「设置 → 变量和机密」添加密钥 `ADMIN`（Secret，8 到 256 个字符，建议至少 32 位随机字符，勿复用本地密钥）。保存并部署后打开 `/admin/`，后台自动初始化 D1，即可登录和管理博客。同域名时不需要设置 `SITE_ORIGIN`；只有跨域访问时才设置为允许的精确来源。
 4. 需要上传、预览、下载、删除文件或收信时，在「绑定」添加 R2 存储桶，变量名填 `BUCKET`，保存并部署。桶必须保持私有，不要开通公共访问或绑定公共域名。
 
 生产配置通过 `unsafe.metadata.keep_bindings` 请求在后续部署中沿用控制台的 D1、R2、变量和密钥。Wrangler 会提示 `unsafe` 是实验性字段；预检显示 `No bindings found` 表示本地生产配置未声明资源，不代表远端没有绑定。升级 Wrangler 后请复核绑定。
 
 会话有效期 12 小时，使用 HttpOnly、Secure、SameSite=Strict 的主机 Cookie。退出会撤销当前会话，轮换密钥会使全部旧会话失效。建议在 Cloudflare 侧对 `POST /api/session` 配置速率限制。
 
-### 初始化 D1
+### D1 自动初始化
 
-绑定不会自动建表。对空库任选一种方式，已有表不要重复初始化：
+绑定 `DB` 后，无需手动执行 SQL。首次打开 `/admin/` 时，页面请求 `GET /api/admin/summary`，Worker 自动补齐 [0001_storage.sql](migrations/0001_storage.sql) 中缺少的 4 张表和 3 个索引，保留已有数据。未登录仍返回 401。直接调用 `POST /api/session` 时，管理密钥验证通过后也会检查初始化状态。
 
-- **控制台**：在对应 D1 数据库的控制台执行 [migrations/0001_storage.sql](migrations/0001_storage.sql) 中的 SQL。以后按文件编号手动执行新增的迁移。此方式不会写入 Wrangler 迁移记录，不要再对同一库直接运行初始迁移。
-- **Wrangler**：确认 `wrangler.storage.jsonc` 的 `database_name` 与线上所选 D1 的实际名称相同（默认 `aneko-admin-db`），执行 `pnpm exec wrangler login` 和 `pnpm db:remote`。该命令按库名定位，不会读取控制台中 Worker 的绑定。后续有新迁移时再次执行 `pnpm db:remote`。
+公开页面、健康检查和邮件收取不会触发建表。新库上线或更换绑定后，请先打开一次后台。初始化失败时，检查 `DB` 绑定和 Worker 日志，刷新后台即可重试。
+
+自动初始化只负责初始表和索引，不修改已有表结构，也不写入 Wrangler 的迁移记录。若以后需要应用新增迁移，先确认 `wrangler.storage.jsonc` 中的 `database_name` 与线上实际库名一致，再执行 `pnpm exec wrangler login` 和 `pnpm db:remote`。初始迁移可重复执行。
 
 ## 对接前台
 
@@ -81,5 +82,5 @@ pnpm dev
 
 ## 私人邮件（可选）
 
-- **收信**：先完成 D1 初始化和 R2 绑定，再开启 Cloudflare Email Routing，在 Worker 控制台添加文本变量 `MAIL_TO`，只将这个地址的规则路由到本 Worker。其他收件地址和超过 8 MiB 的来信会被拒收。D1 保存纯文本摘要和状态，R2 保存完整 `.eml` 供下载。
+- **收信**：先绑定 D1 和 R2 并打开一次后台，再开启 Cloudflare Email Routing，在 Worker 控制台添加文本变量 `MAIL_TO`，只将这个地址的规则路由到本 Worker。其他收件地址和超过 8 MiB 的来信会被拒收。D1 保存纯文本摘要和状态，R2 保存完整 `.eml` 供下载。
 - **发信**：在 Cloudflare Email Service 开通 Email Sending 并验证发信域名。取消 `wrangler.jsonc` 中 `send_email` 绑定的注释，在 Worker 控制台设置文本变量 `MAIL_FROM` 为已授权的发件地址，重新部署。未配置时发送按钮禁用，回复接口返回 503，草稿仍可读写。收发能力需要分别配置，D1 和 R2 本身不负责投递。

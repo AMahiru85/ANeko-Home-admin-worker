@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { check, jsonLimit, requestPolicy, type ApiEnv, type Bindings } from './http.ts';
+import { ensureStorage } from './storage.ts';
 import { login, logout, requireAdmin } from './auth.ts';
 import { adminPosts, adminPost, savePost, deletePost, listPosts, article } from './posts.ts';
 import { adminFiles, upload, editFile, removeFile, publicFiles, serveFile } from './files.ts';
@@ -13,6 +14,8 @@ app.get('/api/health', c => c.json({ service: 'aneko-admin', ok: true }));
 app.all('/api/health', c => c.json({ error: 'Method not allowed' }, 405, { Allow: 'GET, HEAD' }));
 app.use('/api/*', async (c, next) => {
   check(c.env.DB?.prepare, 503, '尚未绑定 D1 数据库（DB）');
+  // The admin page requests its summary before showing the login form.
+  if (c.req.method === 'GET' && c.req.path === '/api/admin/summary') await ensureStorage(c.env.DB);
   c.set('db', c.env.DB);
   return next();
 });
@@ -53,7 +56,7 @@ app.notFound(c => c.json({ error: 'Not found' }, 404));
 app.onError((error, c) => {
   if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
   if (/no such table: (sessions|posts|files|messages)\b/i.test(error.message)) {
-    return c.json({ error: 'D1 数据表未初始化，请先执行数据库迁移' }, 503);
+    return c.json({ error: 'D1 数据表尚未初始化，请先打开管理后台' }, 503);
   }
   console.error('Worker request failed', error.name, error.message);
   return c.json({ error: '暂时无法完成操作，请稍后重试' }, 500);

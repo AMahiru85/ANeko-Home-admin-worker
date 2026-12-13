@@ -1,9 +1,9 @@
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
   digest TEXT PRIMARY KEY,
   expires INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE posts (
+CREATE TABLE IF NOT EXISTS posts (
   id TEXT PRIMARY KEY,
   slug TEXT NOT NULL UNIQUE,
   date TEXT NOT NULL,
@@ -17,10 +17,10 @@ CREATE TABLE posts (
   minutes INTEGER NOT NULL,
   minutes_en INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX posts_by_date ON posts(date DESC);
+CREATE INDEX IF NOT EXISTS posts_by_date ON posts(date DESC);
 
 -- R2 keys are derived from immutable IDs; renaming a file never copies the object.
-CREATE TABLE files (
+CREATE TABLE IF NOT EXISTS files (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('gallery', 'drive')),
   name TEXT NOT NULL,
@@ -34,9 +34,9 @@ CREATE TABLE files (
   height INTEGER,
   created INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX files_by_kind ON files(kind, published, created DESC);
+CREATE INDEX IF NOT EXISTS files_by_kind ON files(kind, published, created DESC);
 
-CREATE TABLE messages (
+CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
   sender TEXT NOT NULL,
   address TEXT NOT NULL,
@@ -48,4 +48,4 @@ CREATE TABLE messages (
   starred INTEGER NOT NULL DEFAULT 0,
   draft TEXT NOT NULL DEFAULT ''
 ) STRICT;
-CREATE INDEX messages_by_date ON messages(date DESC);
+CREATE INDEX IF NOT EXISTS messages_by_date ON messages(date DESC);

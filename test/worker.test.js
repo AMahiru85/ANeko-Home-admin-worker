@@ -1,9 +1,20 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { getPlatformProxy } from 'wrangler';
-import worker from '../worker/index.ts';
+
+// Match Wrangler's SQL text modules when running the Worker directly in Node.
+const hooks = registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith('.sql')) return next(url, context);
+    const sql = readFileSync(new URL(url), 'utf8');
+    return { format: 'module', source: `export default ${JSON.stringify(sql)}`, shortCircuit: true };
+  },
+});
+const { default: worker } = await import('../worker/index.ts');
+hooks.deregister();
 
 const origin = 'https://admin.example.org';
 const frontend = 'https://www.example.org';
@@ -35,10 +46,7 @@ before(async () => {
     delete: name => bucket.delete(name),
   };
   env = { DB: proxy.env.DB, BUCKET, ADMIN: key, SITE_ORIGIN: frontend, MAIL_TO: 'me@example.org' };
-  for (const name of (await readdir('migrations')).filter(s => s.endsWith('.sql')).sort()) {
-    const sql = await readFile(`migrations/${name}`, 'utf8');
-    await env.DB.exec(sql.replace(/^--.*$/gm, '').replace(/\s+/g, ' ').replaceAll(';', ';\n').trim());
-  }
+  // A direct login must work even if the admin page hasn't been opened yet.
   const response = await call('session', 'POST', { key });
   assert.equal(response.status, 204);
   cookie = response.headers.get('set-cookie').split(';')[0];
@@ -57,12 +65,54 @@ test('fresh deployment serves health and reports missing D1 before login', async
   }
 });
 
-test('empty D1 reports missing migrations without exposing SQL errors', async t => {
+test('concurrent first admin visits initialize D1 without granting access', async t => {
   const empty = await getPlatformProxy(storage);
   t.after(() => empty.dispose());
-  const response = await call('session', 'POST', { key }, {}, { ADMIN: key, DB: empty.env.DB });
-  assert.equal(response.status, 503);
-  assert.match((await response.json()).error, /数据库迁移/);
+  const bindings = { ADMIN: key, DB: empty.env.DB };
+  const visit = () => call('admin/summary', 'GET', null, {}, bindings);
+  assert.equal((await call('health', 'GET', null, {}, bindings)).status, 200);
+  assert.equal((await call('session', 'POST', { key: 'wrong' }, {}, bindings)).status, 401);
+  const posts = () => call('posts', 'GET', null, {}, bindings);
+  assert.equal((await posts()).status, 503);
+  const visits = await Promise.all([visit(), visit()]);
+  assert.deepEqual(visits.map(r => r.status), [401, 401]);
+  const { results } = await bindings.DB.prepare(`SELECT name FROM sqlite_schema
+    WHERE name NOT GLOB '_*' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
+  assert.deepEqual(results.map(row => row.name), [
+    'files', 'files_by_kind', 'messages', 'messages_by_date', 'posts', 'posts_by_date', 'sessions',
+  ]);
+  assert.deepEqual(await (await posts()).json(), []);
+  const session = await call('session', 'POST', { key }, {}, bindings);
+  assert.equal(session.status, 204);
+  const headers = { cookie: session.headers.get('set-cookie').split(';')[0] };
+  const summary = await call('admin/summary', 'GET', null, headers, bindings);
+  assert.deepEqual((await summary.json()).counts, { blog: 0, gallery: 0, drive: 0, mail: 0 });
+});
+
+test('initialization can retry and fill missing tables without overwriting existing records', async t => {
+  const partial = await getPlatformProxy(storage);
+  t.after(() => partial.dispose());
+  const db = partial.env.DB;
+  await db.prepare('CREATE TABLE sessions (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL) STRICT').run();
+  await db.prepare("INSERT INTO sessions VALUES ('existing', 123)").run();
+  let batches = 0;
+  const DB = {
+    prepare: sql => db.prepare(sql),
+    batch(statements) {
+      if (++batches === 1) throw new Error('temporary SQL error');
+      return db.batch(statements);
+    },
+  };
+  const visit = binding => call('admin/summary', 'GET', null, {}, { DB: binding });
+  t.mock.method(console, 'error', () => {});
+  const failed = await visit(DB);
+  assert.equal(failed.status, 503);
+  assert.match((await failed.json()).error, /^D1 自动初始化失败/);
+  assert.equal((await visit(DB)).status, 401);
+  assert.equal((await visit({ ...DB })).status, 401);
+  assert.equal(batches, 2);
+  assert.equal(await db.prepare("SELECT expires FROM sessions WHERE digest = 'existing'").first('expires'), 123);
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM posts').first('n'), 0);
 });
 
 test('D1 alone supports login and posts; missing R2 blocks file changes and incoming mail', async () => {

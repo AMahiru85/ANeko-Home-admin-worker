@@ -1,6 +1,7 @@
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { Next } from 'hono';
 import { check, input, text, type ApiContext } from './http.ts';
+import { ensureStorage } from './storage.ts';
 
 const lifetime = 12 * 60 * 60;
 const minKeyLength = 8;
@@ -34,6 +35,7 @@ export async function login(c: ApiContext) {
   let different = 0;
   for (let i = 0; i < expected.length; i++) different |= expected[i] ^ supplied[i];
   check(different === 0, 401, '管理密钥不正确');
+  await ensureStorage(DB);
   const token = crypto.randomUUID() + crypto.randomUUID();
   await DB.batch([
     DB.prepare('DELETE FROM sessions WHERE expires <= unixepoch()'),
