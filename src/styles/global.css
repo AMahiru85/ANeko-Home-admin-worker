@@ -151,8 +151,11 @@ footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left
 .gate { display: grid; place-items: center; min-height: 100svh }
 .gate form { width: min(320px,82vw); padding-bottom: 9svh }
 .gate h1 { padding: 0; margin-bottom: 34px; font-size: 29px; justify-content: center }
-.gate input, .gate .primary { height: 48px }
-.gate .primary { width: 100%; margin-top: 18px }
+.gate input, .gate button { height: 48px }
+.gate button { width: 100%; justify-content: center }
+.gate .primary { margin-top: 18px }
+.cloud-login { margin-top: 12px; background: var(--surface) }
+.cloud-login:enabled:hover { background: var(--selection) }
 .empty { color: var(--quiet); text-align: center; padding-top: 70px }
 .error, .danger { color: #9a5043; font-size: 14px }
 .error { margin-top: 14px }

@@ -2,7 +2,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { sign } from 'hono/jwt';
 import { getPlatformProxy } from 'wrangler';
 
 // Match Wrangler's SQL text modules when running the Worker directly in Node.
@@ -173,6 +174,69 @@ test('ADMIN requires at least 8 characters for login and authenticated requests'
   assert.equal(session.status, 204);
   const headers = { cookie: session.headers.get('set-cookie').split(';')[0] };
   assert.equal((await call('admin/summary', 'GET', null, headers, bindings)).status, 200);
+});
+
+test('Access is opt-in and its login flow must start on the admin origin', async () => {
+  const start = (bindings, headers) => call('session/access', 'POST', null, headers, bindings);
+  const configured = { ...env, ACCESS_TEAM: 'aneko', ACCESS_AUD: 'admin' };
+  for (const bindings of [env, { ...configured, ACCESS_AUD: '' }, { ...configured, ACCESS_TEAM: 'invalid.example.org' }]) {
+    const response = await start(bindings);
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.has('set-cookie'), false);
+  }
+  assert.equal((await start(configured, { Origin: frontend })).status, 403);
+  assert.equal((await call('admin/summary', 'GET', null, { cookie }, configured)).status, 200);
+});
+
+test('Access validates the signed application identity and shares a time-limited admin session with mail', async t => {
+  const iss = 'https://aneko.cloudflareaccess.com';
+  const bindings = { DB: env.DB, ACCESS_TEAM: `${iss}/`, ACCESS_AUD: 'admin' };
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = key => ({ ...key.export({ format: 'jwk' }), alg: 'RS256', kid: 'test' });
+  const certs = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, `${iss}/cdn-cgi/access/certs`);
+    return Response.json({ keys: [jwk(publicKey)] });
+  });
+  const now = Math.floor(Date.now() / 1000);
+  const identity = { iss, aud: ['admin'], type: 'app', sub: 'user', email: 'owner@example.org', exp: now + 600 };
+  async function callback(claims, validState = true) {
+    const start = await call('session/access', 'POST', null, {}, bindings);
+    assert.equal(start.status, 200);
+    const challenge = start.headers.get('set-cookie');
+    assert.match(challenge, /HttpOnly.*Secure.*SameSite=Lax/i);
+    const { state } = await start.json();
+    const headers = { cookie: challenge.split(';')[0] };
+    if (claims) headers['Cf-Access-Jwt-Assertion'] = await sign({ ...identity, ...claims }, jwk(privateKey));
+    return call(`session/access/callback?state=${validState ? state : ''}`, 'GET', null, headers, bindings);
+  }
+  const failed = response => {
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get('location'), '/admin/#access-error');
+    assert.doesNotMatch(response.headers.get('set-cookie') ?? '', /__Host-aneko=/);
+  };
+  failed(await callback({}, false));
+  failed(await callback(null));
+  assert.equal(certs.mock.callCount(), 0);
+  for (const claims of [{ aud: ['other'] }, { iss: 'https://other.cloudflareaccess.com' }, { exp: now - 1 },
+    { exp: undefined }, { nbf: now + 600 }, { type: 'org' }, { email: undefined }, { sub: '' }]) {
+    failed(await callback(claims));
+  }
+  const response = await callback({});
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get('location'), '/admin/');
+  const cookies = response.headers.getSetCookie();
+  assert.ok(cookies.some(value => value.startsWith('__Host-aneko-access=') && value.includes('Max-Age=0')));
+  const session = cookies.find(value => value.startsWith('__Host-aneko='));
+  assert.match(session, /HttpOnly.*Secure.*SameSite=Strict/i);
+  const lifetime = Number(session.match(/Max-Age=(\d+)/)[1]);
+  assert.ok(lifetime > 0 && lifetime <= 600);
+  const headers = { cookie: session.split(';')[0] };
+  for (const path of ['admin/summary', 'mail/messages']) {
+    assert.equal((await call(path, 'GET', null, headers, bindings)).status, 200);
+  }
+  assert.equal((await call('admin/summary', 'GET', null, headers, { ...bindings, ACCESS_AUD: 'new' })).status, 401);
+  assert.equal((await call('session', 'DELETE', null, headers, bindings)).status, 204);
+  assert.equal((await call('admin/summary', 'GET', null, headers, bindings)).status, 401);
 });
 
 test('JSON size limit does not apply to streamed file uploads', async () => {

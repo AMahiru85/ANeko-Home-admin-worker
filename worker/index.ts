@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { check, jsonLimit, requestPolicy, type ApiEnv, type Bindings } from './http.ts';
 import { ensureStorage } from './storage.ts';
-import { login, logout, requireAdmin } from './auth.ts';
+import { beginAccess, finishAccess, login, logout, requireAdmin } from './auth.ts';
 import { adminPosts, adminPost, savePost, deletePost, listPosts, article } from './posts.ts';
 import { adminFiles, upload, editFile, removeFile, publicFiles, serveFile } from './files.ts';
 import { receive, listMail, updateMail, reply, original } from './mail.ts';
@@ -25,6 +25,8 @@ app.get('/api/gallery', publicFiles('gallery'));
 app.get('/api/drive', publicFiles('drive'));
 app.get('/api/files/:id', serveFile(false));
 app.post('/api/session', jsonLimit, login);
+app.post('/api/session/access', beginAccess);
+app.get('/api/session/access/callback', finishAccess);
 app.delete('/api/session', requireAdmin, logout);
 
 app.use('/api/mail/*', requireAdmin);

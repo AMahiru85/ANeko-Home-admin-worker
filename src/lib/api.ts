@@ -29,6 +29,12 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json().catch(() => { throw new Error('返回的数据格式有误'); });
 }
 
+export async function signInWithAccess() {
+  const response = await request('session/access', { method: 'POST' });
+  const { state } = await response.json();
+  location.assign(`/api/session/access/callback?state=${encodeURIComponent(state)}`);
+}
+
 export async function write(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', data?: object, file?: File) {
   const headers: Record<string, string> = {};
   const json = data && JSON.stringify(data);

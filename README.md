@@ -40,12 +40,21 @@ pnpm dev
 
 1. 在 Workers Builds 连接本仓库，Worker 名称 `aneko-home-admin-worker`，根目录 `/`，构建命令 `pnpm build`，部署命令 `npx wrangler deploy`。也可在本地登录 Wrangler 后执行 `pnpm run deploy`。未绑定时登录页和 `GET /api/health` 可访问，数据接口返回 503。
 2. 打开该 Worker 的「绑定」页面，添加已有或新建的 D1 数据库，变量名填 `DB`。数据库和桶的实际名称可自选，**绑定变量名区分大小写**。
-3. 在「设置 → 变量和机密」添加密钥 `ADMIN`（Secret，8 到 256 个字符，建议至少 32 位随机字符，勿复用本地密钥）。保存并部署后打开 `/admin/`，后台自动初始化 D1，即可登录和管理博客。同域名时不需要设置 `SITE_ORIGIN`；只有跨域访问时才设置为允许的精确来源。
+3. 在「设置 → 变量和机密」添加密钥 `ADMIN`（Secret，8 到 256 个字符，建议至少 32 位随机字符，勿复用本地密钥），或按下文启用 Cloudflare Access。两种方式可以并用。保存并部署后打开 `/admin/`，后台自动初始化 D1，即可登录和管理博客。同域名时不需要设置 `SITE_ORIGIN`；只有跨域访问时才设置为允许的精确来源。
 4. 需要上传、预览、下载、删除文件或收信时，在「绑定」添加 R2 存储桶，变量名填 `BUCKET`，保存并部署。桶必须保持私有，不要开通公共访问或绑定公共域名。
 
 生产配置通过 `unsafe.metadata.keep_bindings` 请求在后续部署中沿用控制台的 D1、R2、变量和密钥。Wrangler 会提示 `unsafe` 是实验性字段；预检显示 `No bindings found` 表示本地生产配置未声明资源，不代表远端没有绑定。升级 Wrangler 后请复核绑定。
 
-会话有效期 12 小时，使用 HttpOnly、Secure、SameSite=Strict 的主机 Cookie。退出会撤销当前会话，轮换密钥会使全部旧会话失效。建议在 Cloudflare 侧对 `POST /api/session` 配置速率限制。
+会话最长有效 12 小时，使用 HttpOnly、Secure、SameSite=Strict 的主机 Cookie。退出会撤销当前会话，轮换密钥会使全部旧会话失效。建议在 Cloudflare 侧对 `POST /api/session` 配置速率限制。
+
+### Cloudflare Access 登录（可选）
+
+1. 在 Cloudflare 控制台打开「Zero Trust → Access controls → Applications」，创建单独的「Self-hosted and private」应用，添加公共主机名。域名填实际站点域名，路径只填 `api/session/access/callback`，组合后为 `example.com/api/session/access/callback`。沿用已有的 `/api/*` Worker 路由。请勿用这条 Access 策略覆盖整个站点、`/admin/*` 或 `/api/*`，以免拦截登录页、密钥登录和公开接口。
+2. 添加 **Allow** 策略，用 **Emails** 只允许管理员邮箱，并选择登录方式。**获准通过该应用登录的用户都拥有完整后台权限，包括私人邮箱。**
+3. 在后台 Worker 的「设置 → 变量和机密」添加两个文本变量并部署。`ACCESS_TEAM` 填团队名，例如团队域名 `aneko.cloudflareaccess.com` 填 `aneko`。`ACCESS_AUD` 填 Access 应用「Edit → Additional settings」里的 **Application Audience (AUD) Tag**。前台无需配置。
+4. 从 `/admin/` 点击「使用 Cloudflare Access 登录」。完成身份验证后自动返回后台。配置前点击会提示未启用，原有 `ADMIN` 登录仍可使用。若希望仅允许 Access，先确认能正常登录，再移除 `ADMIN`。
+
+Worker 校验本次登录请求和 Access 签发的应用凭证，包括签名、团队、AUD、有效期及用户身份。本站会话不超过该凭证的剩余有效期。退出仅撤销本站会话，浏览器中的 Cloudflare 单点登录可能仍有效。变更 Access 策略不会立即撤销已签发的本站会话。移除 `ACCESS_AUD` 可停用 Access 登录及相应会话。
 
 ### D1 自动初始化
 
@@ -76,6 +85,8 @@ pnpm dev
 | `GET /api/files/:id` | 每次核对 D1 发布状态；默认下载，图片 `?preview=1` 允许预览 |
 | `GET /api/mail/messages`、`PATCH /api/mail/messages/:id` | 需要登录；读取来信，修改未读、星标、文件夹、草稿 |
 | `POST /api/mail/messages/:id/reply` | 需要登录，正文 `{"text":"…"}`。只有发送成功后才清空相应草稿 |
+| `POST /api/session/access` | 同源发起 Access 登录，登录请求 10 分钟内有效 |
+| `GET /api/session/access/callback` | Access 保护的回调路径，验证成功后建立会话并返回 `/admin/` |
 | `/api/admin/*`、`/api/session` | 仅限后台同源操作。管理接口需要有效登录会话 |
 
 公开列表和文章详情支持 `lang=zh-CN` 或 `lang=en`，缺少翻译时显示中文。上传默认私密，单文件上限 96 MiB。相册支持 JPEG、PNG、WebP、GIF、AVIF。无图片预览的云盘文件仅以附件下载。

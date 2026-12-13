@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { NotebookPen, Images, FolderClosed, Inbox, LogOut, ArrowRight } from '@lucide/vue';
-import { ApiError, errorMessage, get, summary, write } from '../lib/api';
+import { NotebookPen, Images, FolderClosed, Inbox, LogOut, ArrowRight, Cloud } from '@lucide/vue';
+import { ApiError, errorMessage, get, signInWithAccess, summary, write } from '../lib/api';
 import type { Summary } from '../lib/types';
 import Posts from './Posts.vue';
 import Files from './Files.vue';
@@ -12,30 +12,33 @@ const sections = [
 ] as const;
 const active = ref(0), backward = ref(false);
 const section = computed(() => sections[active.value][0]);
-const key = ref(''), pending = ref(true), error = ref('');
+type LoginMethod = 'key' | 'access';
+const key = ref(''), error = ref('');
+const pending = ref<LoginMethod | 'init' | 'logout' | null>('init');
 const panel = ref<InstanceType<typeof Mail> | null>(null);
 
-async function start(login = false) {
+async function start(method: LoginMethod | 'init') {
   error.value = '';
-  pending.value = true;
+  pending.value = method;
   try {
-    if (login) await write('session', 'POST', { key: key.value });
+    if (method === 'access') return await signInWithAccess();
+    if (method === 'key') await write('session', 'POST', { key: key.value });
     summary.value = await get<Summary>('admin/summary');
     key.value = '';
   } catch (err) {
-    if (login || !(err instanceof ApiError && err.status === 401)) error.value = errorMessage(err);
-  } finally { pending.value = false; }
+    if (method !== 'init' || !(err instanceof ApiError && err.status === 401)) error.value = errorMessage(err);
+  } finally { pending.value = null; }
 }
 async function logout() {
   if (pending.value || panel.value?.canLeave() === false) return;
-  pending.value = true;
+  pending.value = 'logout';
   try {
     await write('session', 'DELETE');
     active.value = 0;
     summary.value = undefined;
     error.value = '';
   } catch (err) { error.value = errorMessage(err); }
-  finally { pending.value = false; }
+  finally { pending.value = null; }
 }
 function go(index: number) {
   if (active.value === index || panel.value?.canLeave() === false) return;
@@ -43,7 +46,12 @@ function go(index: number) {
   active.value = index;
   window.scrollTo(0, 0);
 }
-onMounted(() => start());
+onMounted(async () => {
+  const failed = location.hash === '#access-error';
+  if (failed) history.replaceState(null, '', location.pathname + location.search);
+  await start('init');
+  if (failed && !summary.value && !error.value) error.value = 'Cloudflare Access 验证未完成，请重新登录';
+});
 </script>
 
 <template>
@@ -56,7 +64,7 @@ onMounted(() => start());
             <component :is="icon" /><span>{{ label }}</span><small>{{ summary.counts[id] }}</small>
           </button>
         </div>
-        <button class="logout" title="退出登录" aria-label="退出登录" :disabled="pending" @click="logout">
+        <button class="logout" title="退出登录" aria-label="退出登录" :disabled="!!pending" @click="logout">
           <LogOut /><span>退出登录</span>
         </button>
       </nav>
@@ -71,12 +79,15 @@ onMounted(() => start());
         </Transition>
       </div>
     </div>
-    <div v-else-if="!pending || key" class="gate">
-      <form @submit.prevent="start(true)">
-        <h1 class="brand"><img src="/admin/favicon.ico" alt="">ANeko</h1>
-        <label>管理密钥<input v-model.trim="key" type="password" :readonly="pending" autocomplete="current-password" autofocus required minlength="8" maxlength="256"></label>
+    <div v-else-if="pending !== 'init'" class="gate">
+      <form @submit.prevent="start('key')">
+        <h1 class="brand"><img src="/admin/favicon.ico" alt="">ANeko Home</h1>
+        <label>管理密钥<input v-model.trim="key" type="password" :readonly="!!pending" autocomplete="current-password" autofocus required minlength="8" maxlength="256"></label>
         <p class="error" v-if="error" role="alert">{{ error }}</p>
-        <button class="primary" :disabled="pending">{{ pending ? '登录中' : '登录' }}<ArrowRight /></button>
+        <button class="primary" :disabled="!!pending">{{ pending === 'key' ? '登录中' : '登录' }}<ArrowRight /></button>
+        <button type="button" class="cloud-login" :disabled="!!pending" @click="start('access')">
+          <Cloud aria-hidden="true" />{{ pending === 'access' ? '正在跳转…' : '使用 Cloudflare Access 登录' }}
+        </button>
       </form>
     </div>
   </Transition>

@@ -6,6 +6,8 @@ export type Bindings = {
   DB?: D1Database;
   BUCKET?: R2Bucket;
   ADMIN?: string;
+  ACCESS_TEAM?: string;
+  ACCESS_AUD?: string;
   SITE_ORIGIN?: string;
   MAIL_TO?: string;
   MAIL_FROM?: string;
