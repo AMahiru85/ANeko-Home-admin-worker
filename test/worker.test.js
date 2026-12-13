@@ -149,7 +149,15 @@ test('fresh deployment serves health and reports missing D1 before login', async
 test('concurrent first admin visits initialize D1 without granting access', async t => {
   const empty = await getPlatformProxy(storage);
   t.after(() => empty.dispose());
-  const bindings = { ADMIN: key, DB: empty.env.DB };
+  let checks = 0;
+  const DB = {
+    prepare(sql) {
+      if (sql.includes('FROM sqlite_schema')) checks++;
+      return empty.env.DB.prepare(sql);
+    },
+    batch: statements => empty.env.DB.batch(statements),
+  };
+  const bindings = { ADMIN: key, DB };
   const visit = () => call('session', 'GET', null, {}, bindings);
   assert.equal((await call('health', 'GET', null, {}, bindings)).status, 200);
   assert.equal((await call('session', 'POST', { key: 'wrong' }, {}, bindings)).status, 401);
@@ -161,6 +169,7 @@ test('concurrent first admin visits initialize D1 without granting access', asyn
     assert.equal(await response.json(), null);
   }
   assert.equal((await call('admin/summary', 'GET', null, {}, bindings)).status, 401);
+  assert.equal(checks, 1, 'concurrent and subsequent visits share a single schema check');
   const { results } = await bindings.DB.prepare(`SELECT name FROM sqlite_schema
     WHERE name NOT GLOB '_*' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
   assert.deepEqual(results.map(row => row.name), [
@@ -190,9 +199,10 @@ test('initialization can retry and fill missing tables without overwriting exist
   };
   const visit = binding => call('session', 'GET', null, {}, { DB: binding });
   t.mock.method(console, 'error', () => {});
-  const failed = await visit(DB);
-  assert.equal(failed.status, 503);
-  assert.match((await failed.json()).error, /^D1 自动初始化失败/);
+  for (const failed of await Promise.all([visit(DB), visit(DB)])) {
+    assert.equal(failed.status, 503);
+    assert.match((await failed.json()).error, /^D1 自动初始化失败/);
+  }
   assert.equal((await visit(DB)).status, 200);
   assert.equal((await visit({ ...DB })).status, 200);
   assert.equal(batches, 2);
@@ -242,6 +252,18 @@ test('session probe is private and returns the summary only for a valid session'
   const rotated = await call('session', 'GET', null, { cookie }, { ...env, ADMIN: undefined });
   assert.equal(rotated.status, 200);
   assert.equal(await rotated.json(), null);
+});
+
+test('session lookup errors are not mistaken for anonymous visits', async t => {
+  t.mock.method(console, 'error', () => {});
+  const DB = {
+    prepare(sql) {
+      if (sql.includes('FROM sessions')) throw new Error('database unavailable');
+      return env.DB.prepare(sql);
+    },
+  };
+  const response = await call('session', 'GET', null, { cookie }, { ...env, DB });
+  assert.equal(response.status, 500);
 });
 
 test('anonymous, allowed origins and session lifetime', async () => {

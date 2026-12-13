@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { CloudUpload, Download, File, LockKeyhole, Save, Trash2, X } from '@lucide/vue';
 import { write } from '../lib/api';
 import { useEditableList } from '../lib/list';
@@ -10,32 +10,25 @@ import EditorHeader from './EditorHeader.vue';
 
 const { kind } = defineProps<{ kind: FileKind }>();
 const gallery = kind === 'gallery';
-const { items, loading, error, reload, term, filter, reverse, matches, editor, busy, problem, persist } =
-  useEditableList<StoredFile, string>(kind, `admin/files?kind=${kind}`);
+const { items, loading, error, reload, term, filter, reverse, matches, filtered,
+  editor, current, english, busy, problem, show, invalid, persist } =
+  useEditableList<StoredFile, string, FileDetails>(kind, `admin/files?kind=${kind}`);
 const folders = computed(() => [...new Set(items.value.map(item => item.folder))]);
 const filters = computed(() => [{ label: '全部', value: null }, ...folders.value.map(value => ({ value, label: value || '根目录' }))]);
 const collator = new Intl.Collator('zh', { numeric: true });
 const sorted = computed(() => gallery ? items.value : items.value.toSorted((a, b) => collator.compare(a.name, b.name)));
-const rows = computed(() => {
-  const result = sorted.value.filter(item => (filter.value === null || item.folder === filter.value)
-    && matches(item.name, item.name_en, item.folder, item.folder_en));
-  return reverse.value ? result.reverse() : result;
-});
+const rows = computed(() => filtered(item => (filter.value === null || item.folder === filter.value)
+  && matches(item.name, item.name_en, item.folder, item.folder_en), sorted.value));
 const lightbox = ref<HTMLDialogElement>(), picker = ref<HTMLInputElement>();
-const selected = ref<StoredFile | null>(null), current = ref<FileDetails | null>(null);
-const english = ref(false);
+const selected = ref<StoredFile | null>(null);
 const src = (id: string) => `/api/admin/files/${id}?preview=1`;
 const bytes = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : `${Math.ceil(n / 1024)} KiB`;
 watch(rows, list => {
   selected.value = list.find(row => row.id === selected.value?.id) ?? (innerWidth > 800 ? list[0] ?? null : null);
 });
-async function open(item?: StoredFile) {
+function open(item?: StoredFile) {
   const { id = '', name = '', name_en = '', folder = filter.value ?? (gallery ? '未分类' : ''), folder_en = '', published = false } = item ?? {};
-  current.value = { id, name, name_en, folder, folder_en, published };
-  english.value = false;
-  problem.value = '';
-  await nextTick();
-  editor.value?.showModal();
+  return show({ id, name, name_en, folder, folder_en, published });
 }
 function pick() {
   const file = picker.value?.files?.[0];
@@ -45,9 +38,7 @@ function save(remove = false) {
   const data = current.value;
   if (!data || busy.value || (remove && !confirm(`永久删除「${data.name}」及其原件？`))) return;
   if (!remove && (!data.name.trim() || (gallery && !data.folder.trim()))) {
-    english.value = false;
-    problem.value = gallery ? '请填写标题和分类' : '请填写文件名';
-    return;
+    return invalid(gallery ? '请填写标题和分类' : '请填写文件名');
   }
   const { id, ...fields } = data;
   return persist(() => {

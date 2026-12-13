@@ -25,9 +25,9 @@ async function digest(c: ApiContext, token: string) {
   let scope = c.env.ADMIN;
   if (token.startsWith('access.')) {
     const config = accessConfig(c.env);
-    check(config, 401, 'Cloudflare Access 已停用');
+    if (!config) return null;
     scope = JSON.stringify([scope, config.iss, config.aud]);
-  } else check(scope && scope.length >= minKeyLength, 401, '请先登录');
+  } else if (!scope || scope.length < minKeyLength) return null;
   return btoa(String.fromCharCode(...await hash(`${scope}:${token}`)));
 }
 
@@ -46,9 +46,11 @@ async function createSession(c: ApiContext, accessExpiry?: number) {
   const expires = Math.min(now + lifetime, accessExpiry ?? Infinity);
   check(expires > now, 401, '登录已过期');
   const token = (accessExpiry ? 'access.' : '') + crypto.randomUUID() + crypto.randomUUID();
+  const id = await digest(c, token);
+  check(id, 401, '请先登录');
   await DB.batch([
     DB.prepare('DELETE FROM sessions WHERE expires <= unixepoch()'),
-    DB.prepare('INSERT INTO sessions VALUES (?, ?)').bind(await digest(c, token), expires),
+    DB.prepare('INSERT INTO sessions VALUES (?, ?)').bind(id, expires),
   ]);
   setCookie(c, name, token, { path: '/', maxAge: expires - now, httpOnly: true, sameSite: 'Strict', secure: name.startsWith('__Host-') });
 }
@@ -123,17 +125,18 @@ export async function finishAccess(c: ApiContext) {
   return c.redirect('/admin/', 303);
 }
 
-export async function requireSession(c: ApiContext) {
+export async function findSession(c: ApiContext) {
   const token = getCookie(c, cookieName(c));
-  check(token, 401, '请先登录');
-  const id = await digest(c, token);
-  const valid = await c.get('db').prepare('SELECT 1 FROM sessions WHERE digest = ? AND expires > unixepoch()').bind(id).first();
-  check(valid, 401, '登录已过期');
-  return id;
+  const id = token && await digest(c, token);
+  if (!id) return null;
+  return c.get('db').prepare('SELECT digest FROM sessions WHERE digest = ? AND expires > unixepoch()')
+    .bind(id).first<string>('digest');
 }
 
 export async function requireAdmin(c: ApiContext, next: Next) {
-  c.set('session', await requireSession(c));
+  const id = await findSession(c);
+  check(id, 401, '请先登录');
+  c.set('session', id);
   return next();
 }
 

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { check, jsonLimit, requestPolicy, type ApiContext, type ApiEnv, type Bindings } from './http.ts';
 import { ensureStorage } from './storage.ts';
-import { beginAccess, finishAccess, login, loginChallenge, logout, requireAdmin, requireSession } from './auth.ts';
+import { beginAccess, findSession, finishAccess, login, loginChallenge, logout, requireAdmin } from './auth.ts';
 import { adminPosts, adminPost, savePost, deletePost, listPosts, article } from './posts.ts';
 import { adminFiles, upload, editFile, removeFile, publicFiles, serveFile } from './files.ts';
 import { receive, listMail, updateMail, reply, original } from './mail.ts';
@@ -25,15 +25,7 @@ app.get('/api/posts/:slug', article);
 app.get('/api/gallery', publicFiles('gallery'));
 app.get('/api/drive', publicFiles('drive'));
 app.get('/api/files/:id', serveFile(false));
-app.get('/api/session', async c => {
-  try {
-    await requireSession(c);
-  } catch (error) {
-    if (error instanceof HTTPException && error.status === 401) return c.json(null);
-    throw error;
-  }
-  return adminSummary(c);
-});
+app.get('/api/session', async c => await findSession(c) ? adminSummary(c) : c.json(null));
 app.get('/api/session/turnstile', loginChallenge);
 app.post('/api/session', jsonLimit, login);
 app.post('/api/session/access', beginAccess);

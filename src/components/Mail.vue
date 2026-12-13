@@ -9,7 +9,7 @@ import ListStatus from './ListStatus.vue';
 
 type Filter = MailItem['folder'] | 'starred' | 'draft';
 defineProps<{ canSend: boolean }>();
-const { items, loading, error, reload, term, reverse, matches } =
+const { filtered, loading, error, reload, term, reverse, matches } =
   useList<MailItem>('mail', 'mail/messages', rows => rows.filter(row => row.folder === 'inbox').length);
 const filter = ref<Filter>('inbox');
 const filters: { value: Filter; label: string }[] = [
@@ -18,12 +18,11 @@ const filters: { value: Filter; label: string }[] = [
 ];
 const rows = computed(() => {
   const selected = filter.value;
-  const result = items.value.filter(m => {
+  return filtered(m => {
     const visible = selected === 'starred' || selected === 'draft'
-      ? m.folder !== 'trash' && m[selected] : m.folder === selected;
+      ? m.folder !== 'trash' && !!m[selected] : m.folder === selected;
     return visible && matches(m.subject, m.sender, m.address, m.body, m.draft);
   });
-  return reverse.value ? result.reverse() : result;
 });
 const active = ref<MailItem | null>(null), draft = ref(''), busy = ref(false), problem = ref(''), status = ref('');
 function canLeave() {

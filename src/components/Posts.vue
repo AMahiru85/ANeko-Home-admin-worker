@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onScopeDispose, ref } from 'vue';
+import { computed, onScopeDispose } from 'vue';
 import { ChevronRight, Plus, Save, Trash2 } from '@lucide/vue';
 import { errorMessage, get, write } from '../lib/api';
 import { useEditableList } from '../lib/list';
@@ -8,16 +8,16 @@ import Toolbar from './Toolbar.vue';
 import ListStatus from './ListStatus.vue';
 import EditorHeader from './EditorHeader.vue';
 
-const { items, loading, error, reload, term, filter, reverse, matches, editor, busy, problem, persist } =
-  useEditableList<PostSummary, boolean>('blog', 'admin/posts');
+const { loading, error, reload, term, filter, reverse, matches, filtered,
+  editor, current: post, english, busy, problem, show, invalid, persist } =
+  useEditableList<PostSummary, boolean, Post>('blog', 'admin/posts');
 const filters = [{ label: '全部', value: null }, { label: '已发布', value: true }, { label: '草稿', value: false }];
 const years = computed(() => {
-  const rows = items.value.filter(p => (filter.value === null || p.published === filter.value)
+  const rows = filtered(p => (filter.value === null || p.published === filter.value)
     && matches(p.title, p.title_en, p.slug, p.category));
-  return Map.groupBy(reverse.value ? rows.reverse() : rows, row => row.date.slice(0, 4));
+  return Map.groupBy(rows, row => row.date.slice(0, 4));
 });
 
-const post = ref<Post | null>(null), english = ref(false);
 const details = new AbortController();
 onScopeDispose(() => details.abort());
 let original: string;
@@ -25,16 +25,13 @@ async function edit(id?: string) {
   if (busy.value) return;
   busy.value = true;
   try {
-    post.value = id ? await get<Post>(`admin/posts/${id}`, details.signal) : {
+    const data = id ? await get<Post>(`admin/posts/${id}`, details.signal) : {
       id: '', slug: '', date: new Date().toLocaleDateString('sv-SE'), title: '', category: '随笔', body: '',
       title_en: '', category_en: '', body_en: '', published: false,
     };
-    original = JSON.stringify(post.value);
-    problem.value = '';
-    english.value = false;
-    await nextTick();
-    editor.value?.showModal();
-  } catch (err) { error.value = errorMessage(err); }
+    original = JSON.stringify(data);
+    await show(data);
+  } catch (err) { if (!details.signal.aborted) error.value = errorMessage(err); }
   finally { busy.value = false; }
 }
 function close() {
@@ -44,14 +41,10 @@ function save(remove = false) {
   const p = post.value;
   if (!p || busy.value || (remove && !confirm(`永久删除「${p.title}」？`))) return;
   if (!remove && (!p.title.trim() || !p.category.trim() || (p.published && !p.body.trim()))) {
-    english.value = false;
-    problem.value = '请填写标题和分类，发布时还需要正文';
-    return;
+    return invalid('请填写标题和分类，发布时还需要正文');
   }
   if (!remove && p.published && !!p.title_en.trim() !== !!p.body_en.trim()) {
-    english.value = true;
-    problem.value = '请补全英文标题和正文，或将两者留空';
-    return;
+    return invalid('请补全英文标题和正文，或将两者留空', true);
   }
   const { id, ...fields } = p;
   const path = id ? `admin/posts/${id}` : 'admin/posts';
