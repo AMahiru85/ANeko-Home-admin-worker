@@ -4,6 +4,7 @@
   "main": "worker/index.ts",
   // Dashboard routes: example.com/admin/* and example.com/api/*.
   "compatibility_date": "2026-12-12",
+  "compatibility_flags": ["fetch_redirect_error"],
   "assets": {
     "directory": "./dist",
     "run_worker_first": ["/api/*"]

@@ -1,16 +1,7 @@
 import { ref } from 'vue';
 import type { Summary } from './types';
 
-export const summary = ref<Summary>();
-
-export class ApiError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message?: string) {
-    super(message || `请求失败 (${status})`);
-    this.status = status;
-  }
-}
+export const summary = ref<Summary | null>(null);
 
 export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : '请求失败';
@@ -19,9 +10,9 @@ export function errorMessage(error: unknown) {
 async function request(path: string, init: RequestInit) {
   const response = await fetch('/api/' + path, { cache: 'no-store', ...init });
   if (response.ok) return response;
-  if (response.status === 401 && !init.signal?.aborted) summary.value = undefined;
+  if (response.status === 401 && !init.signal?.aborted) summary.value = null;
   const result = await response.json().catch(() => null);
-  throw new ApiError(response.status, result?.error);
+  throw new Error(result?.error || `请求失败 (${response.status})`);
 }
 
 export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {

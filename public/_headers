@@ -4,3 +4,7 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   X-Robots-Tag: noindex, nofollow
+
+# Keep Cloudflare Web Analytics from injecting a beacon into the admin page.
+/admin/
+  Cache-Control: private, no-store, no-transform

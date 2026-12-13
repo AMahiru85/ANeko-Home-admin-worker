@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { check, jsonLimit, requestPolicy, type ApiEnv, type Bindings } from './http.ts';
+import { check, jsonLimit, requestPolicy, type ApiContext, type ApiEnv, type Bindings } from './http.ts';
 import { ensureStorage } from './storage.ts';
-import { beginAccess, finishAccess, login, loginChallenge, logout, requireAdmin } from './auth.ts';
+import { beginAccess, finishAccess, login, loginChallenge, logout, requireAdmin, requireSession } from './auth.ts';
 import { adminPosts, adminPost, savePost, deletePost, listPosts, article } from './posts.ts';
 import { adminFiles, upload, editFile, removeFile, publicFiles, serveFile } from './files.ts';
 import { receive, listMail, updateMail, reply, original } from './mail.ts';
@@ -14,8 +14,9 @@ app.get('/api/health', c => c.json({ service: 'aneko-admin', ok: true }));
 app.all('/api/health', c => c.json({ error: 'Method not allowed' }, 405, { Allow: 'GET, HEAD' }));
 app.use('/api/*', async (c, next) => {
   check(c.env.DB?.prepare, 503, '尚未绑定 D1 数据库（DB）');
-  // The admin page requests its summary before showing the login form.
-  if (c.req.method === 'GET' && c.req.path === '/api/admin/summary') await ensureStorage(c.env.DB);
+  if (c.req.method === 'GET' && (c.req.path === '/api/session' || c.req.path === '/api/admin/summary')) {
+    await ensureStorage(c.env.DB);
+  }
   c.set('db', c.env.DB);
   return next();
 });
@@ -24,6 +25,15 @@ app.get('/api/posts/:slug', article);
 app.get('/api/gallery', publicFiles('gallery'));
 app.get('/api/drive', publicFiles('drive'));
 app.get('/api/files/:id', serveFile(false));
+app.get('/api/session', async c => {
+  try {
+    await requireSession(c);
+  } catch (error) {
+    if (error instanceof HTTPException && error.status === 401) return c.json(null);
+    throw error;
+  }
+  return adminSummary(c);
+});
 app.get('/api/session/turnstile', loginChallenge);
 app.post('/api/session', jsonLimit, login);
 app.post('/api/session/access', beginAccess);
@@ -36,13 +46,7 @@ app.patch('/api/mail/messages/:id', jsonLimit, updateMail);
 app.post('/api/mail/messages/:id/reply', jsonLimit, reply);
 
 app.use('/api/admin/*', requireAdmin);
-app.get('/api/admin/summary', async c => {
-  const counts = await c.get('db').prepare(`SELECT (SELECT count(*) FROM posts) AS blog,
-    (SELECT count(*) FROM files WHERE kind='gallery') AS gallery,
-    (SELECT count(*) FROM files WHERE kind='drive') AS drive,
-    (SELECT count(*) FROM messages WHERE folder='inbox') AS mail`).first<Summary['counts']>();
-  return c.json({ counts, canSend: !!(c.env.EMAIL && c.env.MAIL_FROM) });
-});
+app.get('/api/admin/summary', adminSummary);
 app.get('/api/admin/posts', adminPosts);
 app.get('/api/admin/posts/:id', adminPost);
 app.post('/api/admin/posts', jsonLimit, savePost);
@@ -54,6 +58,14 @@ app.post('/api/admin/files', upload);
 app.put('/api/admin/files/:id', jsonLimit, editFile);
 app.delete('/api/admin/files/:id', removeFile);
 app.get('/api/admin/original/:id', original);
+
+async function adminSummary(c: ApiContext) {
+  const counts = await c.get('db').prepare(`SELECT (SELECT count(*) FROM posts) AS blog,
+    (SELECT count(*) FROM files WHERE kind='gallery') AS gallery,
+    (SELECT count(*) FROM files WHERE kind='drive') AS drive,
+    (SELECT count(*) FROM messages WHERE folder='inbox') AS mail`).first<Summary['counts']>();
+  return c.json({ counts, canSend: !!(c.env.EMAIL && c.env.MAIL_FROM) });
+}
 
 app.notFound(c => c.json({ error: 'Not found' }, 404));
 app.onError((error, c) => {

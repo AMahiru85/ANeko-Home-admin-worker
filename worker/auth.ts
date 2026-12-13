@@ -123,13 +123,17 @@ export async function finishAccess(c: ApiContext) {
   return c.redirect('/admin/', 303);
 }
 
-export async function requireAdmin(c: ApiContext, next: Next) {
+export async function requireSession(c: ApiContext) {
   const token = getCookie(c, cookieName(c));
   check(token, 401, '请先登录');
   const id = await digest(c, token);
   const valid = await c.get('db').prepare('SELECT 1 FROM sessions WHERE digest = ? AND expires > unixepoch()').bind(id).first();
   check(valid, 401, '登录已过期');
-  c.set('session', id);
+  return id;
+}
+
+export async function requireAdmin(c: ApiContext, next: Next) {
+  c.set('session', await requireSession(c));
   return next();
 }
 

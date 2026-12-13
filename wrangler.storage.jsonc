@@ -4,6 +4,7 @@
   "name": "aneko-admin-local",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-12",
+  "compatibility_flags": ["fetch_redirect_error"],
   "assets": {
     "directory": "./dist",
     "run_worker_first": ["/api/*"]

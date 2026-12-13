@@ -70,7 +70,7 @@ Worker 校验本次登录请求和 Access 签发的应用凭证，包括签名�
 
 ### D1 自动初始化
 
-绑定 `DB` 后，无需手动执行 SQL。首次打开 `/admin/` 时，页面请求 `GET /api/admin/summary`，Worker 自动补齐 [0001_storage.sql](migrations/0001_storage.sql) 中缺少的 4 张表和 3 个索引，保留已有数据。未登录仍返回 401。直接调用 `POST /api/session` 时，管理密钥验证通过后也会检查初始化状态。
+绑定 `DB` 后，无需手动执行 SQL。首次打开 `/admin/` 时，页面请求 `GET /api/session`，Worker 自动补齐 [0001_storage.sql](migrations/0001_storage.sql) 中缺少的 4 张表和 3 个索引，保留已有数据。未登录时返回 `null`，直接访问 `/api/admin/*` 仍返回 401。直接调用 `POST /api/session` 时，管理密钥验证通过后也会检查初始化状态。
 
 公开页面、健康检查和邮件收取不会触发建表。新库上线或更换绑定后，请先打开一次后台。初始化失败时，检查 `DB` 绑定和 Worker 日志，刷新后台即可重试。
 
@@ -97,6 +97,7 @@ Worker 校验本次登录请求和 Access 签发的应用凭证，包括签名�
 | `GET /api/files/:id` | 每次核对 D1 发布状态；默认下载，图片 `?preview=1` 允许预览 |
 | `GET /api/mail/messages`、`PATCH /api/mail/messages/:id` | 需要登录；读取来信，修改未读、星标、文件夹、草稿 |
 | `POST /api/mail/messages/:id/reply` | 需要登录，正文 `{"text":"…"}`。只有发送成功后才清空相应草稿 |
+| `GET /api/session` | 同源检查会话，未登录或已过期返回 `null`，已登录返回后台概览 |
 | `GET /api/session/turnstile` | 同源读取公开的 `siteKey`，本地离线模式返回 `null` |
 | `POST /api/session` | 同源密钥登录，JSON 字段为 `key` 和 `turnstileToken`，本地离线模式可省略令牌 |
 | `POST /api/session/access` | 同源发起 Access 登录，登录请求 10 分钟内有效 |

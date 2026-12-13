@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { NotebookPen, Images, FolderClosed, Inbox, LogOut, ArrowRight, Cloud } from '@lucide/vue';
-import { ApiError, errorMessage, get, signInWithAccess, summary, write } from '../lib/api';
+import { errorMessage, get, signInWithAccess, summary, write } from '../lib/api';
 import type { Summary } from '../lib/types';
 import Posts from './Posts.vue';
 import Files from './Files.vue';
@@ -25,12 +25,16 @@ async function start(method: LoginMethod | 'init') {
   pending.value = method;
   try {
     if (method === 'access') return await signInWithAccess();
-    if (method === 'key') await write('session', 'POST', { key: key.value, turnstileToken: challenge.value?.token });
-    summary.value = await get<Summary>('admin/summary');
+    if (method === 'init') {
+      summary.value = await get<Summary | null>('session');
+      return;
+    }
+    await write('session', 'POST', { key: key.value, turnstileToken: challenge.value?.token });
     key.value = '';
+    summary.value = await get<Summary>('admin/summary');
   } catch (err) {
     if (method === 'key') challenge.value?.reset();
-    if (method !== 'init' || !(err instanceof ApiError && err.status === 401)) error.value = errorMessage(err);
+    error.value = errorMessage(err);
   } finally { pending.value = null; }
 }
 async function logout() {
@@ -39,7 +43,7 @@ async function logout() {
   try {
     await write('session', 'DELETE');
     active.value = 0;
-    summary.value = undefined;
+    summary.value = null;
     error.value = '';
   } catch (err) { error.value = errorMessage(err); }
   finally { pending.value = null; }

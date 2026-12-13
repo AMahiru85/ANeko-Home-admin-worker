@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { sign } from 'hono/jwt';
-import { getPlatformProxy } from 'wrangler';
+import { getPlatformProxy, unstable_readConfig } from 'wrangler';
 
 // Match Wrangler's SQL text modules when running the Worker directly in Node.
 const hooks = registerHooks({
@@ -58,6 +58,14 @@ before(async () => {
   cookie = response.headers.get('set-cookie').split(';')[0];
 });
 after(async () => { await proxy?.dispose(); });
+
+test('both Workers configurations support redirect: error for Turnstile and Access', () => {
+  // Node's mocked fetch accepts this option even when workerd would reject it.
+  for (const config of ['wrangler.jsonc', storage.configPath]) {
+    const { compatibility_date: date, compatibility_flags: flags } = unstable_readConfig({ config }, { hideWarnings: true });
+    assert.ok(!flags.includes('no_fetch_redirect_error') && (date >= '2026-12-22' || flags.includes('fetch_redirect_error')), config);
+  }
+});
 
 test('Turnstile settings are private, same-origin and required on a deployed hostname', async () => {
   const path = `${deployed}/api/session/turnstile`;
@@ -131,8 +139,8 @@ test('fresh deployment serves health and reports missing D1 before login', async
   const health = await call('health', 'GET', null, {}, unbound);
   assert.equal(health.status, 200);
   assert.equal((await health.json()).ok, true);
-  for (const path of ['admin/summary', 'posts', 'session']) {
-    const response = await call(path, path === 'session' ? 'POST' : 'GET', null, {}, unbound);
+  for (const [path, method] of [['admin/summary'], ['posts'], ['session'], ['session', 'POST']]) {
+    const response = await call(path, method, null, {}, unbound);
     assert.equal(response.status, 503);
     assert.match((await response.json()).error, /D1.*DB/);
   }
@@ -142,13 +150,17 @@ test('concurrent first admin visits initialize D1 without granting access', asyn
   const empty = await getPlatformProxy(storage);
   t.after(() => empty.dispose());
   const bindings = { ADMIN: key, DB: empty.env.DB };
-  const visit = () => call('admin/summary', 'GET', null, {}, bindings);
+  const visit = () => call('session', 'GET', null, {}, bindings);
   assert.equal((await call('health', 'GET', null, {}, bindings)).status, 200);
   assert.equal((await call('session', 'POST', { key: 'wrong' }, {}, bindings)).status, 401);
   const posts = () => call('posts', 'GET', null, {}, bindings);
   assert.equal((await posts()).status, 503);
   const visits = await Promise.all([visit(), visit()]);
-  assert.deepEqual(visits.map(r => r.status), [401, 401]);
+  for (const response of visits) {
+    assert.equal(response.status, 200);
+    assert.equal(await response.json(), null);
+  }
+  assert.equal((await call('admin/summary', 'GET', null, {}, bindings)).status, 401);
   const { results } = await bindings.DB.prepare(`SELECT name FROM sqlite_schema
     WHERE name NOT GLOB '_*' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
   assert.deepEqual(results.map(row => row.name), [
@@ -176,13 +188,13 @@ test('initialization can retry and fill missing tables without overwriting exist
       return db.batch(statements);
     },
   };
-  const visit = binding => call('admin/summary', 'GET', null, {}, { DB: binding });
+  const visit = binding => call('session', 'GET', null, {}, { DB: binding });
   t.mock.method(console, 'error', () => {});
   const failed = await visit(DB);
   assert.equal(failed.status, 503);
   assert.match((await failed.json()).error, /^D1 自动初始化失败/);
-  assert.equal((await visit(DB)).status, 401);
-  assert.equal((await visit({ ...DB })).status, 401);
+  assert.equal((await visit(DB)).status, 200);
+  assert.equal((await visit({ ...DB })).status, 200);
   assert.equal(batches, 2);
   assert.equal(await db.prepare("SELECT expires FROM sessions WHERE digest = 'existing'").first('expires'), 123);
   assert.equal(await db.prepare('SELECT count(*) AS n FROM posts').first('n'), 0);
@@ -221,6 +233,17 @@ test('same-origin admin and mailbox share a session without SITE_ORIGIN', async 
   assert.equal((await call('session', 'DELETE', null, headers, local)).status, 204);
 });
 
+test('session probe is private and returns the summary only for a valid session', async () => {
+  const probe = await admin('session');
+  assert.equal(probe.status, 200);
+  assert.match(probe.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await probe.json(), await (await admin('admin/summary')).json());
+  assert.equal((await admin('session', 'GET', null, { Origin: frontend })).status, 403);
+  const rotated = await call('session', 'GET', null, { cookie }, { ...env, ADMIN: undefined });
+  assert.equal(rotated.status, 200);
+  assert.equal(await rotated.json(), null);
+});
+
 test('anonymous, allowed origins and session lifetime', async () => {
   assert.equal((await call('admin/summary')).status, 401);
   assert.equal((await call('mail/messages')).status, 401);
@@ -235,6 +258,9 @@ test('anonymous, allowed origins and session lifetime', async () => {
   assert.match(session.headers.get('set-cookie'), /HttpOnly/i);
   const headers = { cookie: session.headers.get('set-cookie').split(';')[0] };
   assert.equal((await call('session', 'DELETE', null, headers)).status, 204);
+  const revoked = await call('session', 'GET', null, headers);
+  assert.equal(revoked.status, 200);
+  assert.equal(await revoked.json(), null);
   assert.equal((await call('admin/summary', 'GET', null, headers)).status, 401);
 });
 
@@ -265,8 +291,9 @@ test('Access validates the signed application identity and shares a time-limited
   const bindings = { DB: env.DB, ACCESS_TEAM: `${iss}/`, ACCESS_AUD: 'admin' };
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = key => ({ ...key.export({ format: 'jwk' }), alg: 'RS256', kid: 'test' });
-  const certs = t.mock.method(globalThis, 'fetch', async url => {
+  const certs = t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(url, `${iss}/cdn-cgi/access/certs`);
+    assert.equal(init.redirect, 'error');
     return Response.json({ keys: [jwk(publicKey)] });
   });
   const now = Math.floor(Date.now() / 1000);
