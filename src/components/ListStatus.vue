@@ -1,6 +1,6 @@
-<script setup>
-defineProps({ loading: Boolean, error: String, empty: Boolean });
-defineEmits(['retry']);
+<script setup lang="ts">
+defineProps<{ loading: boolean; error: string; empty: boolean }>();
+defineEmits<{ retry: [] }>();
 </script>
 <template>
   <div v-if="error" class="empty error" role="alert">{{ error }} <button @click="$emit('retry')">重试</button></div>

@@ -1,7 +1,8 @@
 import PostalMime from 'postal-mime';
-import { check, flag, input, text } from './http.js';
+import { check, flag, input, text, type ApiContext, type Bindings, type DbRow } from './http.ts';
+import type { MailItem } from '../src/lib/types.ts';
 
-export async function receive(message, env) {
+export async function receive(message: ForwardableEmailMessage, env: Bindings) {
   if (!env.MAIL_TO || message.to.toLowerCase() !== env.MAIL_TO.toLowerCase()) {
     return message.setReject('Unknown recipient');
   }
@@ -23,12 +24,12 @@ export async function receive(message, env) {
   }
 }
 
-export async function listMail(c) {
-  const { results } = await c.env.DB.prepare('SELECT * FROM messages ORDER BY date DESC').all();
+export async function listMail(c: ApiContext) {
+  const { results } = await c.env.DB.prepare('SELECT * FROM messages ORDER BY date DESC').all<DbRow<MailItem>>();
   return c.json(results.map(row => ({ ...row, starred: !!row.starred, unread: !!row.unread })));
 }
 
-export async function updateMail(c) {
+export async function updateMail(c: ApiContext) {
   const patch = await input(c);
   const keys = Object.keys(patch);
   check(keys.length && keys.every(k => ['draft', 'folder', 'starred', 'unread'].includes(k)));
@@ -39,7 +40,7 @@ export async function updateMail(c) {
       return value;
     }
     if (k === 'folder') {
-      check(['inbox', 'archive', 'trash'].includes(value));
+      check(value === 'inbox' || value === 'archive' || value === 'trash');
       return value;
     }
     return flag(value);
@@ -50,10 +51,11 @@ export async function updateMail(c) {
   return c.body(null, 204);
 }
 
-export async function reply(c) {
+export async function reply(c: ApiContext) {
   const { EMAIL, MAIL_FROM, DB } = c.env;
   const body = text((await input(c)).text, 30000);
-  const row = await DB.prepare('SELECT id,address,subject,draft FROM messages WHERE id=?').bind(c.req.param('id')).first();
+  const row = await DB.prepare('SELECT id,address,subject,draft FROM messages WHERE id=?').bind(c.req.param('id'))
+    .first<Pick<MailItem, 'id' | 'address' | 'subject' | 'draft'>>();
   check(row, 404, '邮件不存在');
   check(EMAIL && MAIL_FROM, 503, '尚未配置发信服务');
   check(/^[^@\s,<>]+@[^@\s,<>]+$/.test(row.address), 400, '收件地址无效');
@@ -66,9 +68,9 @@ export async function reply(c) {
   return c.body(null, 204);
 }
 
-export async function original(c) {
+export async function original(c: ApiContext) {
   const id = c.req.param('id');
-  check(/^[a-f0-9-]{36}$/.test(id), 404, '原件不存在');
+  check(id && /^[a-f0-9-]{36}$/.test(id), 404, '原件不存在');
   const file = await c.env.BUCKET.get(`mail/${id}.eml`);
   check(file, 404, '原件不存在');
   c.header('Content-Disposition', `attachment; filename="${id}.eml"`);

@@ -1,59 +1,65 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref } from 'vue';
 import { Archive, ArchiveRestore, Download, Mail, MailOpen, Save, SendHorizontal, Star, Trash2, X } from '@lucide/vue';
-import { api, matches, useList } from './api.js';
+import { errorMessage, write } from '../lib/api';
+import { useList } from '../lib/list';
+import type { MailItem, MailPatch } from '../lib/types';
 import Toolbar from './Toolbar.vue';
 import ListStatus from './ListStatus.vue';
 
-defineProps({ canSend: Boolean });
-const emit = defineEmits(['changed']);
-const { items, loading, error, reload } = useList('mail/messages');
-const term = ref(''), filter = ref('inbox'), reverse = ref(false);
-const filters = [
+type Filter = MailItem['folder'] | 'starred' | 'draft';
+defineProps<{ canSend: boolean }>();
+const { items, loading, error, reload, term, reverse, matches } =
+  useList<MailItem>('mail', 'mail/messages', rows => rows.filter(row => row.folder === 'inbox').length);
+const filter = ref<Filter>('inbox');
+const filters: { value: Filter; label: string }[] = [
   { value: 'inbox', label: '收件箱' }, { value: 'starred', label: '星标' }, { value: 'draft', label: '草稿' },
   { value: 'archive', label: '归档' }, { value: 'trash', label: '回收站' },
 ];
 const rows = computed(() => {
-  const result = items.value.filter(m => (m.folder === filter.value ||
-    (m.folder !== 'trash' && ['starred', 'draft'].includes(filter.value) && m[filter.value]))
-    && matches(term.value, m.subject, m.sender, m.address, m.body, m.draft));
+  const selected = filter.value;
+  const result = items.value.filter(m => {
+    const visible = selected === 'starred' || selected === 'draft'
+      ? m.folder !== 'trash' && m[selected] : m.folder === selected;
+    return visible && matches(m.subject, m.sender, m.address, m.body, m.draft);
+  });
   return reverse.value ? result.reverse() : result;
 });
-const active = ref(null), draft = ref(''), busy = ref(false), problem = ref(''), status = ref('');
+const active = ref<MailItem | null>(null), draft = ref(''), busy = ref(false), problem = ref(''), status = ref('');
 function canLeave() {
   return !busy.value && (!active.value || draft.value === active.value.draft || confirm('放弃未保存的回复？'));
 }
 defineExpose({ canLeave });
-function select(row) {
+function select(row: MailItem | null) {
   if (row === active.value || !canLeave()) return;
   active.value = row;
   draft.value = row?.draft ?? '';
   problem.value = status.value = '';
   if (row?.unread) update({ unread: false });
 }
-function switchFilter(value) {
+function switchFilter(value: Filter) {
+  if (filter.value === value) return;
   select(null);
   if (!active.value) filter.value = value;
 }
-async function update(patch, send = false) {
+async function update(patch: MailPatch, send = false) {
   const row = active.value;
-  if (busy.value || (patch.folder && !canLeave())) return;
+  if (!row || busy.value || (patch.folder && !canLeave())) return;
   busy.value = true;
   problem.value = status.value = '';
   try {
     const path = `mail/messages/${row.id}`;
-    await api(path, 'PATCH', patch);
-    Object.assign(row, patch);
+    if (!send || draft.value !== row.draft) {
+      await write(path, 'PATCH', patch);
+      Object.assign(row, patch);
+    }
     if (send) {
-      await api(path + '/reply', 'POST', { text: draft.value });
+      await write(path + '/reply', 'POST', { text: draft.value });
       row.draft = draft.value = '';
       status.value = '已发送';
     } else if ('draft' in patch) status.value = '草稿已保存';
-    if (patch.folder) {
-      active.value = null;
-      emit('changed');
-    }
-  } catch (err) { problem.value = err.message; }
+    if (patch.folder) active.value = null;
+  } catch (err) { problem.value = errorMessage(err); }
   finally { busy.value = false; }
 }
 </script>

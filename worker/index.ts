@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { requestPolicy } from './http.js';
-import { login, logout, requireAdmin } from './auth.js';
-import { adminPosts, adminPost, savePost, deletePost, listPosts, article } from './posts.js';
-import { adminFiles, upload, editFile, removeFile, publicFiles, serveFile } from './files.js';
-import { receive, listMail, updateMail, reply, original } from './mail.js';
+import { jsonLimit, requestPolicy, type ApiEnv, type Bindings } from './http.ts';
+import { login, logout, requireAdmin } from './auth.ts';
+import { adminPosts, adminPost, savePost, deletePost, listPosts, article } from './posts.ts';
+import { adminFiles, upload, editFile, removeFile, publicFiles, serveFile } from './files.ts';
+import { receive, listMail, updateMail, reply, original } from './mail.ts';
+import type { Summary } from '../src/lib/types.ts';
 
-const app = new Hono();
+const app = new Hono<ApiEnv>();
 app.use('*', requestPolicy);
 app.get('/api/health', c => c.json({ service: 'aneko-admin', ok: true }));
 app.all('/api/health', c => c.json({ error: 'Method not allowed' }, 405, { Allow: 'GET, HEAD' }));
@@ -15,31 +16,31 @@ app.get('/api/posts/:slug', article);
 app.get('/api/gallery', publicFiles('gallery'));
 app.get('/api/drive', publicFiles('drive'));
 app.get('/api/files/:id', serveFile(false));
-app.post('/api/session', login);
+app.post('/api/session', jsonLimit, login);
 app.delete('/api/session', requireAdmin, logout);
 
 app.use('/api/mail/*', requireAdmin);
 app.get('/api/mail/messages', listMail);
-app.patch('/api/mail/messages/:id', updateMail);
-app.post('/api/mail/messages/:id/reply', reply);
+app.patch('/api/mail/messages/:id', jsonLimit, updateMail);
+app.post('/api/mail/messages/:id/reply', jsonLimit, reply);
 
 app.use('/api/admin/*', requireAdmin);
 app.get('/api/admin/summary', async c => {
   const counts = await c.env.DB.prepare(`SELECT (SELECT count(*) FROM posts) AS blog,
     (SELECT count(*) FROM files WHERE kind='gallery') AS gallery,
     (SELECT count(*) FROM files WHERE kind='drive') AS drive,
-    (SELECT count(*) FROM messages WHERE folder='inbox') AS mail`).first();
+    (SELECT count(*) FROM messages WHERE folder='inbox') AS mail`).first<Summary['counts']>();
   return c.json({ counts, canSend: !!(c.env.EMAIL && c.env.MAIL_FROM) });
 });
 app.get('/api/admin/posts', adminPosts);
 app.get('/api/admin/posts/:id', adminPost);
-app.post('/api/admin/posts', savePost);
-app.put('/api/admin/posts/:id', savePost);
+app.post('/api/admin/posts', jsonLimit, savePost);
+app.put('/api/admin/posts/:id', jsonLimit, savePost);
 app.delete('/api/admin/posts/:id', deletePost);
 app.get('/api/admin/files', adminFiles);
 app.get('/api/admin/files/:id', serveFile(true));
 app.post('/api/admin/files', upload);
-app.put('/api/admin/files/:id', editFile);
+app.put('/api/admin/files/:id', jsonLimit, editFile);
 app.delete('/api/admin/files/:id', removeFile);
 app.get('/api/admin/original/:id', original);
 
@@ -50,4 +51,4 @@ app.onError((error, c) => {
   return c.json({ error: '暂时无法完成操作，请稍后重试' }, 500);
 });
 
-export default { fetch: app.fetch, email: receive };
+export default { fetch: app.fetch, email: receive } satisfies ExportedHandler<Bindings>;

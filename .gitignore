@@ -1,4 +1,6 @@
 .wrangler/
+.astro/
+worker/runtime.d.ts
 .dev.vars*
 .env*
 node_modules/

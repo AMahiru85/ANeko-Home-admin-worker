@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { getPlatformProxy } from 'wrangler';
-import worker from '../src/index.js';
+import worker from '../worker/index.ts';
 
 const origin = 'https://admin.example.org';
 const frontend = 'https://www.example.org';
@@ -33,7 +33,7 @@ before(async () => {
     get: (...args) => bucket.get(...args),
     delete: name => bucket.delete(name),
   };
-  env = { DB: proxy.env.DB, BUCKET, ADMIN_KEY: key, SITE_ORIGIN: frontend, MAIL_TO: 'me@example.org' };
+  env = { DB: proxy.env.DB, BUCKET, ADMIN: key, SITE_ORIGIN: frontend, MAIL_TO: 'me@example.org' };
   for (const name of (await readdir('migrations')).filter(s => s.endsWith('.sql')).sort()) {
     const sql = await readFile(`migrations/${name}`, 'utf8');
     await env.DB.exec(sql.replace(/^--.*$/gm, '').replace(/\s+/g, ' ').replaceAll(';', ';\n').trim());
@@ -47,7 +47,7 @@ after(async () => { await proxy?.dispose(); });
 test('anonymous, allowed origins and session lifetime', async () => {
   assert.equal((await call('admin/summary')).status, 401);
   assert.equal((await call('mail/messages')).status, 401);
-  assert.equal((await call('session', 'POST', { key }, {}, { ...env, ADMIN_KEY: '' })).status, 503);
+  assert.equal((await call('session', 'POST', { key }, {}, { ...env, ADMIN: '' })).status, 503);
   assert.equal((await call('session', 'POST', { key: 'invalid' })).status, 401);
   assert.equal((await call('posts', 'GET', null, { Origin: 'https://other.example.org' })).status, 403);
   assert.equal((await admin('admin/posts', 'GET', null, { Origin: frontend })).status, 403);
@@ -61,21 +61,55 @@ test('anonymous, allowed origins and session lifetime', async () => {
   assert.equal((await call('admin/summary', 'GET', null, headers)).status, 401);
 });
 
+test('ADMIN requires at least 8 characters for login and authenticated requests', async () => {
+  const short = key.slice(0, 7);
+  assert.equal((await call('session', 'POST', { key: short }, {}, { ...env, ADMIN: short })).status, 503);
+  const bindings = { ...env, ADMIN: key.slice(0, 8) };
+  const session = await call('session', 'POST', { key: bindings.ADMIN }, {}, bindings);
+  assert.equal(session.status, 204);
+  const headers = { cookie: session.headers.get('set-cookie').split(';')[0] };
+  assert.equal((await call('admin/summary', 'GET', null, headers, bindings)).status, 200);
+});
+
+test('JSON size limit does not apply to streamed file uploads', async () => {
+  const size = 1024 * 1024 + 1;
+  assert.equal((await admin('admin/posts', 'POST', { body: 'x'.repeat(size) })).status, 413);
+  const response = await upload({ kind: 'drive', name: 'sample.bin' }, Buffer.alloc(size));
+  assert.equal(response.status, 201);
+  const { id } = await response.json();
+  const [file] = await (await admin('admin/files?kind=drive')).json();
+  assert.equal(file.bytes, size);
+  assert.equal((await admin(`admin/files/${id}`, 'DELETE')).status, 204);
+  assert.equal((await admin(`admin/files/${id}`, 'DELETE')).status, 404);
+});
+
 test('bilingual blog: draft, publish, withdraw and delete', async () => {
   const post = { slug: 'paper', title: '纸', body: '第一段\n\n第二段', category: '随笔', date: '2026-12-12',
     published: false, title_en: 'Paper', body_en: 'One.\n\nTwo.', category_en: 'Notes' };
   const { id } = await (await admin('admin/posts', 'POST', post)).json();
   const path = `admin/posts/${id}`;
+  assert.deepEqual(await (await admin(path)).json(), { ...post, id });
   assert.equal((await admin('admin/posts', 'POST', post)).status, 409);
   assert.deepEqual(await (await call('posts')).json(), []);
   assert.equal((await call('posts/paper')).status, 404);
   assert.equal((await admin(path, 'PUT', { ...post, published: true })).status, 200);
   assert.deepEqual(await (await call('posts?lang=en')).json(), [{ slug: 'paper', title: 'Paper', date: post.date, category: 'Notes', minutes: 1 }]);
+  assert.deepEqual((await (await call('posts/paper?lang=en')).json()).paragraphs, ['One.', 'Two.']);
   assert.deepEqual((await (await call('posts/paper?lang=zh-CN')).json()).paragraphs, ['第一段', '第二段']);
   assert.equal((await admin(path, 'PUT', post)).status, 200);
   assert.equal((await call('posts/paper')).status, 404);
   assert.equal((await admin(path, 'DELETE')).status, 204);
   assert.equal((await admin(path)).status, 404);
+});
+
+test('post list and detail fall back to the same language', async () => {
+  const post = { slug: 'sky', date: '2026-12-12', title: '天', category: '随笔', body: '云', published: true };
+  assert.equal((await admin('admin/posts', 'POST', { ...post, title_en: 'Sky' })).status, 400);
+  const { id } = await (await admin('admin/posts', 'POST', post)).json();
+  const summary = { slug: post.slug, date: post.date, title: post.title, category: post.category, minutes: 1 };
+  assert.deepEqual(await (await call('posts?lang=en')).json(), [summary]);
+  assert.deepEqual(await (await call('posts/sky?lang=en')).json(), { ...summary, paragraphs: ['云'] });
+  await admin(`admin/posts/${id}`, 'DELETE');
 });
 
 test('image bytes determine dimensions; private photos cannot be read via public URLs', async () => {
@@ -103,6 +137,9 @@ test('drive names, root folders and attachment downloads', async () => {
   const { id } = await (await upload(data, content)).json();
   const drive = await (await call('drive')).json();
   assert.equal(drive.folders[0].name, data.folder);
+  const english = await (await call('drive?lang=en')).json();
+  assert.equal(english.folders[0].name, data.folder);
+  assert.equal(english.folders[0].files[0].name, data.name);
   const [file] = drive.folders[0].files;
   assert.equal(file.bytes, content.length);
   assert.equal(file.preview, undefined);
@@ -129,6 +166,8 @@ test('private inbox: receive, archive, draft and optional sending binding', asyn
   const patch = { draft: 'Thanks!', starred: true, unread: false, folder: 'archive' };
   assert.equal((await admin(path, 'PATCH', patch, { Origin: frontend })).status, 204);
   assert.equal((await admin(path + '/reply', 'POST', { text: patch.draft })).status, 503);
+  const unavailable = { ...env, MAIL_FROM: env.MAIL_TO, EMAIL: { async send() { throw new Error('Offline'); } } };
+  assert.equal((await call(path + '/reply', 'POST', { text: patch.draft }, { cookie }, unavailable)).status, 502);
   assert.deepEqual((await messages())[0], { ...message, ...patch });
   let sent;
   const email = { ...env, MAIL_FROM: env.MAIL_TO, EMAIL: { async send(data) { sent = data; } } };

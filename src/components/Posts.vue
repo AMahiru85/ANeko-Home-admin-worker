@@ -1,61 +1,57 @@
-<script setup>
-import { computed, nextTick, ref } from 'vue';
+<script setup lang="ts">
+import { computed, nextTick, onScopeDispose, ref } from 'vue';
 import { ChevronRight, Plus, Save, Trash2, X } from '@lucide/vue';
-import { api, matches, useList } from './api.js';
+import { errorMessage, get, write } from '../lib/api';
+import { useEditableList } from '../lib/list';
+import type { Post, PostSummary } from '../lib/types';
 import Toolbar from './Toolbar.vue';
 import ListStatus from './ListStatus.vue';
 
-const emit = defineEmits(['changed']);
-const { items, loading, error, reload } = useList('admin/posts');
-const term = ref(''), filter = ref(null), reverse = ref(false);
+const { items, loading, error, reload, term, filter, reverse, matches, editor, busy, problem, persist } =
+  useEditableList<PostSummary, boolean>('blog', 'admin/posts');
 const filters = [{ label: '全部', value: null }, { label: '已发布', value: true }, { label: '草稿', value: false }];
 const years = computed(() => {
   const rows = items.value.filter(p => (filter.value === null || p.published === filter.value)
-    && matches(term.value, p.title, p.title_en, p.slug, p.category));
+    && matches(p.title, p.title_en, p.slug, p.category));
   return Map.groupBy(reverse.value ? rows.reverse() : rows, row => row.date.slice(0, 4));
 });
 
-const editor = ref(null), post = ref(null), english = ref(false), busy = ref(false), problem = ref('');
-let original;
-async function edit(id) {
+const post = ref<Post | null>(null), english = ref(false);
+const details = new AbortController();
+onScopeDispose(() => details.abort());
+let original: string;
+async function edit(id?: string) {
   if (busy.value) return;
   busy.value = true;
   try {
-    post.value = id ? await api(`admin/posts/${id}`) : {
-      slug: '', date: new Date().toLocaleDateString('sv-SE'), title: '', category: '随笔', body: '',
+    post.value = id ? await get<Post>(`admin/posts/${id}`, details.signal) : {
+      id: '', slug: '', date: new Date().toLocaleDateString('sv-SE'), title: '', category: '随笔', body: '',
       title_en: '', category_en: '', body_en: '', published: false,
     };
     original = JSON.stringify(post.value);
     problem.value = '';
     english.value = false;
     await nextTick();
-    editor.value.showModal();
-  } catch (err) { error.value = err.message; }
+    editor.value?.showModal();
+  } catch (err) { error.value = errorMessage(err); }
   finally { busy.value = false; }
 }
 function close() {
-  if (!busy.value && (original === JSON.stringify(post.value) || confirm('放弃未保存的修改？'))) editor.value.close();
+  if (!busy.value && (original === JSON.stringify(post.value) || confirm('放弃未保存的修改？'))) editor.value?.close();
 }
-async function save(remove = false) {
+function save(remove = false) {
   const p = post.value;
-  if (busy.value || (remove && !confirm(`永久删除「${p.title}」？`))) return;
+  if (!p || busy.value || (remove && !confirm(`永久删除「${p.title}」？`))) return;
   if (!remove && (!p.title.trim() || !p.category.trim() || (p.published && !p.body.trim()))) {
     english.value = false;
     problem.value = '请填写标题和分类，发布时还需要正文';
     return;
   }
-  busy.value = true;
-  try {
-    const path = 'admin/posts' + (p.id ? '/' + p.id : '');
-    if (remove) await api(path, 'DELETE');
-    else await api(path, p.id ? 'PUT' : 'POST', { ...p, slug: p.slug.trim() || crypto.randomUUID() });
-    editor.value.close();
-    filter.value = null;
-    term.value = '';
-    emit('changed');
-    await reload();
-  } catch (err) { problem.value = err.message; }
-  finally { busy.value = false; }
+  const { id, ...fields } = p;
+  const path = id ? `admin/posts/${id}` : 'admin/posts';
+  if (remove) return persist(() => write(path, 'DELETE'));
+  fields.slug ||= crypto.randomUUID();
+  return persist(() => write(path, id ? 'PUT' : 'POST', fields));
 }
 </script>
 
@@ -74,7 +70,7 @@ async function save(remove = false) {
       </button>
     </div>
   </section>
-  <dialog ref="editor" @cancel.prevent="close" aria-label="编辑文章">
+  <dialog ref="editor" @cancel.prevent="close" @close="post = null" aria-label="编辑文章">
     <form class="editor" v-if="post" @submit.prevent="save()">
       <header>
         <div class="actions">

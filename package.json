@@ -2,22 +2,31 @@
   "name": "aneko-admin",
   "private": true,
   "type": "module",
+  "engines": { "node": ">=22.23.4" },
   "packageManager": "pnpm@11.25.0",
   "scripts": {
-    "dev": "node scripts/local.js && pnpm db:local && vite build && wrangler dev --local --ip 127.0.0.1",
+    "dev": "node scripts/local.js && pnpm db:local && pnpm run --parallel \"/^dev:/\"",
+    "dev:web": "astro dev",
+    "dev:api": "wrangler dev --local --ip 127.0.0.1 --port 8788 --local-upstream 127.0.0.1:8787 --upstream-protocol http --assets public",
+    "preview": "wrangler dev --local --ip 127.0.0.1 --port 8787",
     "db:local": "wrangler d1 migrations apply DB --local",
     "db:remote": "wrangler d1 migrations apply DB --remote",
-    "build": "vite build && wrangler deploy --dry-run",
-    "deploy": "vite build && wrangler deploy",
-    "test": "vite build && node --test"
+    "check": "astro check && vue-tsc && wrangler types worker/runtime.d.ts --include-env false && tsc -p worker",
+    "build": "astro build && wrangler deploy --dry-run",
+    "deploy": "astro build && wrangler deploy",
+    "test": "node --test"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "6.0.11",
-    "vite": "8.3.8",
+    "@astrojs/check": "^0.9.12",
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3",
+    "vue-tsc": "^3.4.1",
     "wrangler": "4.173.1"
   },
   "dependencies": {
+    "@astrojs/vue": "7.1.6",
     "@lucide/vue": "1.89.0",
+    "astro": "7.4.12",
     "hono": "^5.0.1",
     "image-size": "^2.3.0",
     "postal-mime": "^4.2.1",

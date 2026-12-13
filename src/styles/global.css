@@ -1,6 +1,6 @@
 @font-face {
   font-family: Lemi;
-  src: url('/lemi-crayon.woff2') format('woff2');
+  src: url('/fonts/lemi-crayon.woff2') format('woff2');
   font-display: swap;
 }
 :root {
@@ -25,13 +25,13 @@ button:disabled { opacity: .55; cursor: default }
 button:enabled:hover, a:hover { color: var(--ink) }
 a { text-decoration: none; color: inherit }
 :focus-visible { outline: 2px solid #788d80; outline-offset: 3px }
-svg.lucide { flex: none; pointer-events: none; width: 18px; height: 18px; stroke-width: 1.5 }
+.lucide { flex: none; pointer-events: none; width: 18px; height: 18px; stroke-width: 1.5 }
 img { display: block; max-width: 100%; object-fit: cover }
 small, time, .state { font-size: 13px; color: var(--quiet) }
 h1, h2, h3 { font-weight: 400; color: var(--ink) }
 h1 { font-size: 30px }
 h2, h3 { font-size: 19px; overflow-wrap: anywhere }
-header, h2, footer, .filters, .actions, .identity, .line { display: flex; align-items: center; justify-content: space-between; gap: 14px }
+header, h2, footer, .filters, .actions, .line { display: flex; align-items: center; justify-content: space-between; gap: 14px }
 .shell { display: grid; grid-template-columns: 210px minmax(0,1fr); max-width: 1520px; margin: auto; min-height: 100svh }
 nav { position: sticky; top: 0; height: 100svh; border-right: var(--line); display: flex; flex-direction: column; padding: 40px 18px 28px; gap: 50px; overflow-y: auto }
 .brand { display: flex; align-items: center; color: var(--ink); font-size: 24px; padding: 0 14px; gap: 12px }
@@ -41,8 +41,8 @@ nav { position: sticky; top: 0; height: 100svh; border-right: var(--line); displ
 .sections button:hover, .line:hover, .items button:hover { background: var(--hover) }
 .sections button[aria-current=true] { background: var(--accent); color: #2f4e38 }
 .sections small, .identity svg { margin-left: auto }
-.identity { margin-top: auto; justify-content: start; padding: 0 14px; gap: 13px; font-size: 15px; color: var(--quiet) }
-.identity span:first-child { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #eee4da; color: #6e513e; font-size: 19px }
+.identity { margin-top: auto; padding: 0 14px; gap: 13px; font-size: 15px; color: var(--quiet) }
+.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #eee4da; color: #6e513e; font-size: 19px }
 main { width: 100%; max-width: 1060px; margin: 0 auto; padding: 62px 7% 68px; min-width: 0; animation: enter .2s ease-out }
 @keyframes enter { from { opacity: 0; transform: translateY(4px) } }
 header { margin-bottom: 32px }
@@ -51,10 +51,10 @@ header { margin-bottom: 32px }
 .primary { color: #fafafa; background: #4a514d; border-radius: 6px; min-height: 40px; padding: 0 17px; font-size: 15px; white-space: nowrap; justify-content: center }
 .primary:enabled:hover { background: #363f39; color: #fff }
 .filters { gap: 26px; justify-content: start; border-bottom: var(--line); margin-bottom: 22px; color: var(--quiet); font-size: 15px; overflow-x: auto; scrollbar-width: thin }
-.filters button { height: 45px; position: relative; white-space: nowrap; max-width: 240px; flex-shrink: 0; overflow: hidden }
+.filters button { height: 45px; white-space: nowrap; max-width: 240px; flex-shrink: 0; overflow: hidden }
 .filters [aria-pressed=true] { color: var(--ink); box-shadow: inset 0 -2px var(--text) }
 .sort { margin-left: auto }
-.sort svg, .line svg, h2 svg { width: 15px; height: 15px }
+.sort svg, .line svg, h2 .lucide { width: 15px; height: 15px }
 .year { display: grid; grid-template-columns: 110px minmax(0,1fr); margin-top: 22px }
 .year h2 { height: 64px; color: var(--quiet); font-size: 17px }
 .line { width: 100%; min-height: 64px; text-align: left; gap: 28px; padding: 9px 8px }
@@ -66,10 +66,11 @@ header { margin-bottom: 32px }
 .state:before, .items i { content: ''; height: 6px; width: 6px; background: #8eaa96; border-radius: 50%; flex-shrink: 0 }
 .state.draft, .star { color: #8a6b49 }
 .draft:before { background: #c0a380 }
-.inspector { display: grid; align-items: start; gap: 30px; grid-template-columns: minmax(0,1fr) }
+.inspector, .items { display: grid; grid-template-columns: minmax(0,1fr) }
+.inspector { align-items: start; gap: 30px }
 .inspector.selected { grid-template-columns: minmax(0,1fr) minmax(260px,30%) }
 .mailbox.selected { grid-template-columns: minmax(0,2fr) minmax(320px,3fr) }
-.items { display: grid; grid-template-columns: minmax(0,1fr); gap: 3px }
+.items { gap: 3px }
 .items button { padding: 10px 15px; line-height: 1.5; min-width: 0; gap: 14px; text-align: left; overflow-wrap: anywhere; border-radius: 5px; font-size: 15px }
 .items button[aria-pressed=true] { background: #e3eae6 }
 .items button > small { margin-left: auto; white-space: nowrap }
@@ -88,7 +89,7 @@ aside h3 { margin: 18px 0 8px }
 aside p { margin-top: 18px; white-space: pre-wrap; line-height: 1.9; font-size: 15px }
 .enlarge { width: 100%; cursor: zoom-in }
 .enlarge img { width: 100%; max-height: 285px; object-fit: contain }
-dl { display: grid; grid-template-columns: 74px 1fr; font-size: 14px; gap: 12px; line-height: 1.55; margin-top: 24px }
+dl { display: grid; grid-template-columns: 74px 1fr; font-size: 14px; gap: 12px; margin-top: 24px }
 dt { color: var(--quiet) }
 dd { text-align: right; overflow-wrap: anywhere }
 .mailbox textarea { width: 100%; border-block: var(--line); padding: 14px 0; margin-top: 18px; resize: vertical }
@@ -134,7 +135,7 @@ footer .check { display: inline-flex; align-items: center; gap: 6px; margin: 0 0
   nav { position: static; flex-direction: row; justify-content: space-between; align-items: center; padding: 0; gap: 0; height: 76px; border: 0; border-bottom: var(--line) }
   .sections { flex-direction: row; gap: 3px }
   .sections button, .identity { width: 38px; height: 38px; justify-content: center; padding: 0; margin: 0 }
-  .sections span, .sections small, .identity span:first-child, .identity span { display: none }
+  .sections span, .sections small, .identity span { display: none }
   .identity svg { margin: 0 }
   .brand { font-size: 20px; padding: 0; gap: 7px }
   .brand img { width: 26px; height: 26px }

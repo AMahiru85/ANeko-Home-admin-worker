@@ -1,60 +1,54 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { CloudUpload, Download, File, LockKeyhole, Save, Trash2, X } from '@lucide/vue';
-import { api, matches, useList } from './api.js';
+import { write } from '../lib/api';
+import { useEditableList } from '../lib/list';
+import type { FileDetails, FileKind, StoredFile } from '../lib/types';
 import Toolbar from './Toolbar.vue';
 import ListStatus from './ListStatus.vue';
 
-const { kind } = defineProps({ kind: String });
-const emit = defineEmits(['changed']);
+const { kind } = defineProps<{ kind: FileKind }>();
 const gallery = kind === 'gallery';
-const { items, loading, error, reload } = useList(`admin/files?kind=${kind}`);
-const term = ref(''), filter = ref(null), reverse = ref(false);
+const { items, loading, error, reload, term, filter, reverse, matches, editor, busy, problem, persist } =
+  useEditableList<StoredFile, string>(kind, `admin/files?kind=${kind}`);
 const folders = computed(() => [...new Set(items.value.map(item => item.folder))]);
 const filters = computed(() => [{ label: '全部', value: null }, ...folders.value.map(value => ({ value, label: value || '根目录' }))]);
+const collator = new Intl.Collator('zh', { numeric: true });
+const sorted = computed(() => gallery ? items.value : items.value.toSorted((a, b) => collator.compare(a.name, b.name)));
 const rows = computed(() => {
-  const result = items.value.filter(item => (filter.value === null || item.folder === filter.value)
-    && matches(term.value, item.name, item.name_en, item.folder, item.folder_en));
-  if (!gallery) result.sort((a, b) => a.name.localeCompare(b.name, 'zh', { numeric: true }));
+  const result = sorted.value.filter(item => (filter.value === null || item.folder === filter.value)
+    && matches(item.name, item.name_en, item.folder, item.folder_en));
   return reverse.value ? result.reverse() : result;
 });
-const modal = ref(null), lightbox = ref(null), picker = ref(null), selected = ref(null), current = ref(null);
-const busy = ref(false), problem = ref('');
-const src = id => `/api/admin/files/${id}?preview=1`;
-const bytes = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : `${Math.ceil(n / 1024)} KiB`;
+const lightbox = ref<HTMLDialogElement>(), picker = ref<HTMLInputElement>();
+const selected = ref<StoredFile | null>(null), current = ref<FileDetails | null>(null);
+const src = (id: string) => `/api/admin/files/${id}?preview=1`;
+const bytes = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : `${Math.ceil(n / 1024)} KiB`;
 watch(rows, list => {
-  selected.value = list.find(row => row.id === selected.value?.id) || (innerWidth > 800 ? list[0] : null);
+  selected.value = list.find(row => row.id === selected.value?.id) ?? (innerWidth > 800 ? list[0] ?? null : null);
 });
-function open(item = null) {
-  current.value = item ? { ...item } : {
-    kind, name: '', name_en: '', folder: filter.value ?? (gallery ? '未分类' : ''), folder_en: '', published: false,
-  };
+function open(item?: StoredFile) {
+  const { id = '', name = '', name_en = '', folder = filter.value ?? (gallery ? '未分类' : ''), folder_en = '', published = false } = item ?? {};
+  current.value = { id, name, name_en, folder, folder_en, published };
   problem.value = '';
-  modal.value.showModal();
+  editor.value?.showModal();
 }
 function pick() {
-  const file = picker.value.files[0];
-  if (file) current.value.name = gallery ? file.name.replace(/\.[^.]+$/, '') : file.name;
+  const file = picker.value?.files?.[0];
+  if (file && current.value) current.value.name = gallery ? file.name.replace(/\.[^.]+$/, '') : file.name;
 }
-async function save(remove = false) {
+function save(remove = false) {
   const data = current.value;
-  if (busy.value || (remove && !confirm(`永久删除「${data.name}」及其原件？`))) return;
-  busy.value = true;
-  try {
-    if (remove) await api(`admin/files/${data.id}`, 'DELETE');
-    else if (data.id) await api(`admin/files/${data.id}`, 'PUT', data);
-    else {
-      const file = picker.value.files[0];
-      if (file.size > 96 * 1024 * 1024) throw new Error('单个文件不能超过 96 MiB');
-      await api('admin/files', 'POST', data, file);
-    }
-    modal.value.close();
-    filter.value = null;
-    term.value = '';
-    emit('changed');
-    await reload();
-  } catch (err) { problem.value = err.message; }
-  finally { busy.value = false; }
+  if (!data || busy.value || (remove && !confirm(`永久删除「${data.name}」及其原件？`))) return;
+  const { id, ...fields } = data;
+  return persist(() => {
+    if (remove) return write(`admin/files/${id}`, 'DELETE');
+    if (id) return write(`admin/files/${id}`, 'PUT', fields);
+    const file = picker.value?.files?.[0];
+    if (!file?.size) throw new Error('请选择非空文件');
+    if (file.size > 96 * 1024 * 1024) throw new Error('单个文件不能超过 96 MiB');
+    return write('admin/files', 'POST', { kind, ...fields }, file);
+  });
 }
 </script>
 
@@ -74,7 +68,7 @@ async function save(remove = false) {
     </div>
     <aside v-if="selected">
       <h2>{{ gallery ? '图片详情' : '文件详情' }}<button title="收起详情" aria-label="收起详情" @click="selected = null"><X /></button></h2>
-      <button v-if="selected.width" class="enlarge" title="放大" @click="lightbox.showModal()"><img :src="src(selected.id)" :alt="selected.name"></button>
+      <button v-if="selected.width" class="enlarge" title="放大" @click="lightbox?.showModal()"><img :src="src(selected.id)" :alt="selected.name"></button>
       <h3>{{ selected.name }}</h3>
       <dl>
         <dt>{{ gallery ? '分类' : '文件夹' }}</dt><dd>{{ selected.folder || '根目录' }}</dd>
@@ -84,13 +78,13 @@ async function save(remove = false) {
       </dl>
       <footer><a :href="`/api/admin/files/${selected.id}`" title="下载原件" aria-label="下载原件"><Download /></a>
         <button class="primary" @click="open(selected)">编辑</button></footer>
-      <dialog v-if="selected.width" ref="lightbox" @click="lightbox.close()"><img :src="src(selected.id)" :alt="selected.name"></dialog>
+      <dialog v-if="selected.width" ref="lightbox" @click="lightbox?.close()"><img loading="lazy" :src="src(selected.id)" :alt="selected.name"></dialog>
     </aside>
   </div>
-  <dialog ref="modal" @close="current = null" @cancel="busy && $event.preventDefault()">
+  <dialog ref="editor" @close="current = null" @cancel="busy && $event.preventDefault()">
     <form v-if="current" class="editor file-form" @submit.prevent="save()">
       <header><h2>{{ current.id ? '编辑' : '上传' }}{{ gallery ? '图片' : '文件' }}</h2>
-        <button type="button" title="关闭" aria-label="关闭" :disabled="busy" @click="modal.close()"><X /></button></header>
+        <button type="button" title="关闭" aria-label="关闭" :disabled="busy" @click="editor?.close()"><X /></button></header>
       <input v-if="!current.id" ref="picker" aria-label="选择文件" type="file" :accept="gallery ? 'image/jpeg,image/png,image/webp,image/gif,image/avif' : undefined" required @change="pick">
       <label>{{ gallery ? '标题' : '文件名' }}<input v-model="current.name" required maxlength="200"></label>
       <label>{{ gallery ? '分类' : '文件夹' }}<input v-model="current.folder" list="folders" :placeholder="gallery ? '未分类' : '根目录'" :required="gallery" maxlength="80"></label>

@@ -1,0 +1,19 @@
+// @ts-check
+import { defineConfig } from 'astro/config';
+import vue from '@astrojs/vue';
+
+export default defineConfig({
+  integrations: [vue()],
+  markdown: { syntaxHighlight: false },
+  devToolbar: { enabled: false },
+  security: {
+    csp: { directives: ["default-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'self'"] },
+  },
+  server: { host: '127.0.0.1', port: 8787 },
+  vite: {
+    server: {
+      proxy: { '/api': 'http://127.0.0.1:8788' },
+      fs: { deny: ['.env', '.env.*', '.dev.vars*', '**/.wrangler/**', '**/.git/**', '*.{crt,pem}'] },
+    },
+  },
+});

@@ -1,6 +1,11 @@
 # ANeko Admin
 
-独立的 Cloudflare Worker 仓库。`web/` 是 Vue 管理页面，`src/` 提供前台 API、管理 API 和邮件入口。Worker 在 `/` 发布本仓库构建的静态资源，`/api/*` 由 Worker 处理。不依赖个人主页的源码、构建或 Git 仓库。
+与个人主页采用相同的 Astro 7、Vue 3、严格模式 TypeScript、Lucide 和原生 CSS，独立维护、构建和部署。无需检出前端仓库。
+
+- `src/pages/index.astro`：后台入口。`src/components/` 中的 Vue 组件在浏览器加载后请求数据。
+- `src/styles/`、`public/`：样式、字体、图标和响应头。Astro 构建时生成脚本和样式的 CSP 哈希，`public/_headers` 保留禁止嵌入等响应头。
+- `src/lib/`：管理 API 客户端、列表与编辑状态、页面和 Worker 共用的数据类型。
+- `worker/index.ts`：Cloudflare Worker 入口。Hono 仅用于 `/api/*` 路由，其他静态资源从 `dist/` 提供，邮件走 Worker 的 `email` 入口。
 
 | 绑定 | 用途 |
 | --- | --- |
@@ -17,9 +22,16 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-首次启动自动创建 `.dev.vars`，登录时使用其中的 `ADMIN_KEY` 值，不要输入变量名。启动脚本只在文件不存在时创建它，然后执行本地 D1 迁移，构建 UI，启动 `http://127.0.0.1:8787/`。如果已存在 `.dev.vars`，请自行补齐缺失变量。修改 `web/` 或绑定配置后重启 `pnpm dev`。
+首次启动会在 `.dev.vars` 不存在时创建它。登录时使用其中的 `ADMIN` 值，不要输入变量名。已有配置不会被覆盖。
 
-本地数据只在 `.wrangler/state/` 持久化，不会随部署上传。新建数据库为空。`pnpm test` 运行独立的临时 D1/R2 集成测试；`pnpm build` 执行前端构建与 Wrangler 部署预检，不上传。
+`pnpm dev` 应用本地 D1 迁移并同时启动 Astro 和 Wrangler。打开 `http://127.0.0.1:8787/`，页面支持热更新，`/api` 代理至本地 Worker 的 `8788` 端口。修改绑定后重启开发服务。本地数据只在 `.wrangler/state/` 持久化，不会随部署上传。新建数据库为空。
+
+| 命令 | 用途 |
+| --- | --- |
+| `pnpm check` | 检查 Astro、Vue 和 Worker 的类型。按 Wrangler 的兼容日期生成 `worker/runtime.d.ts`，首次开发或更新配置后执行。 |
+| `pnpm test` | 在独立的临时 D1/R2 环境中运行接口测试。 |
+| `pnpm build` | Astro 静态构建和 Wrangler 部署预检，不上传。 |
+| `pnpm preview` | 停止开发服务后，用本地 Worker 在 `8787` 端口同时预览构建产物和 API。 |
 
 ## 首次部署
 
@@ -33,12 +45,12 @@ pnpm dev
 
 2. 在 `wrangler.jsonc` 将全零 `database_id` 替换为实际 D1 UUID，核对 `database_name`、`bucket_name`。保留唯一的 `DB` 和 `BUCKET` 绑定，`preview_database_id` 只用于本地开发。不要给桶开启公开访问或绑定公共域名。
 3. 将 `vars.SITE_ORIGIN` 设置为个人主页的精确来源（例如 `https://www.example.com`，不带路径和末尾斜杠），留空时不接受其他来源。不要使用 `*`。
-4. 执行迁移、部署并设置密钥。使用密码管理器生成独立的 32 字节随机值，编码为 32 到 256 个 ASCII 字符。**不要复用本地密钥**。未配置密钥时无法登录，私有接口关闭。
+4. 执行迁移、部署并设置密钥。`ADMIN` 长度为 8 到 256 个字符，线上建议使用密码管理器生成至少 32 个字符的随机密钥。**不要复用本地密钥**。未配置密钥时无法登录，私有接口关闭。
 
    ```sh
    pnpm db:remote
    pnpm run deploy
-   pnpm exec wrangler secret put ADMIN_KEY
+   pnpm exec wrangler secret put ADMIN
    ```
 
 5. 访问 Worker 的 HTTPS 地址登录。会话有效期 12 小时，使用 HttpOnly、Secure、SameSite=Strict 的主机 Cookie。退出会撤销当前会话，轮换密钥会使全部旧会话失效。
@@ -47,7 +59,7 @@ pnpm dev
 
 ## 对接前台
 
-在**个人主页项目**的构建环境设置 `PUBLIC_API_BASE_URL=https://admin.example.com/api`，然后重新构建主页。本地使用 `http://127.0.0.1:8787/api`，对应默认的前台来源 `http://127.0.0.1:4321`。不要把管理密钥放在前台。为让私人邮箱共享登录会话，线上推荐使用同一主域名下的 HTTPS 子域名，先在后台登录。不同站点的请求不会携带 Strict Cookie。
+在**个人主页项目**的构建环境设置 `API_URL=https://admin.example.com/api`，然后重新构建主页。本地使用 `API_URL=http://127.0.0.1:8787/api`，对应默认的前台来源 `http://127.0.0.1:4321`。不要把管理密钥放在前台。为让私人邮箱共享登录会话，线上推荐使用同一主域名下的 HTTPS 子域名，先在后台登录。不同站点的请求不会携带 Strict Cookie。
 
 | 方法与路径 | 说明 |
 | --- | --- |
