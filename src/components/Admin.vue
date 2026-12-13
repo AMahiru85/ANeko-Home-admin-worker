@@ -6,6 +6,7 @@ import type { Summary } from '../lib/types';
 import Posts from './Posts.vue';
 import Files from './Files.vue';
 import Mail from './Mail.vue';
+import Turnstile from './Turnstile.vue';
 
 const sections = [
   ['blog', '博客', NotebookPen], ['gallery', '相册', Images], ['drive', '云盘', FolderClosed], ['mail', '邮箱', Inbox],
@@ -15,17 +16,20 @@ const section = computed(() => sections[active.value][0]);
 type LoginMethod = 'key' | 'access';
 const key = ref(''), error = ref('');
 const pending = ref<LoginMethod | 'init' | 'logout' | null>('init');
+const challenge = ref<InstanceType<typeof Turnstile> | null>(null);
 const panel = ref<InstanceType<typeof Mail> | null>(null);
 
 async function start(method: LoginMethod | 'init') {
+  if (method === 'key' && (pending.value || !challenge.value?.ready)) return;
   error.value = '';
   pending.value = method;
   try {
     if (method === 'access') return await signInWithAccess();
-    if (method === 'key') await write('session', 'POST', { key: key.value });
+    if (method === 'key') await write('session', 'POST', { key: key.value, turnstileToken: challenge.value?.token });
     summary.value = await get<Summary>('admin/summary');
     key.value = '';
   } catch (err) {
+    if (method === 'key') challenge.value?.reset();
     if (method !== 'init' || !(err instanceof ApiError && err.status === 401)) error.value = errorMessage(err);
   } finally { pending.value = null; }
 }
@@ -83,8 +87,9 @@ onMounted(async () => {
       <form @submit.prevent="start('key')">
         <h1 class="brand"><img src="/admin/favicon.ico" alt="">ANeko Home</h1>
         <label>管理密钥<input v-model.trim="key" type="password" :readonly="!!pending" autocomplete="current-password" autofocus required minlength="8" maxlength="256"></label>
+        <Turnstile ref="challenge" />
         <p class="error" v-if="error" role="alert">{{ error }}</p>
-        <button class="primary" :disabled="!!pending">{{ pending === 'key' ? '登录中' : '登录' }}<ArrowRight /></button>
+        <button class="primary" :disabled="!!pending || !challenge?.ready">{{ pending === 'key' ? '登录中' : '登录' }}<ArrowRight /></button>
         <button type="button" class="cloud-login" :disabled="!!pending" @click="start('access')">
           <Cloud aria-hidden="true" />{{ pending === 'access' ? '正在跳转…' : '使用 Cloudflare Access 登录' }}
         </button>

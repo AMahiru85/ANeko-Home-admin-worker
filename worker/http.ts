@@ -6,6 +6,8 @@ export type Bindings = {
   DB?: D1Database;
   BUCKET?: R2Bucket;
   ADMIN?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   ACCESS_TEAM?: string;
   ACCESS_AUD?: string;
   SITE_ORIGIN?: string;

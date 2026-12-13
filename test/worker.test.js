@@ -17,14 +17,19 @@ const hooks = registerHooks({
 const { default: worker } = await import('../worker/index.ts');
 hooks.deregister();
 
-const origin = 'https://admin.example.org';
+// Unrelated storage tests run offline. Authentication tests also use a non-loopback origin.
+const origin = 'https://localhost';
+const deployed = 'https://admin.example.org';
+const turnstile = { TURNSTILE_SITE_KEY: 'test-site', TURNSTILE_SECRET_KEY: 'test-secret' };
+const verified = { success: true, hostname: new URL(deployed).hostname, action: 'admin_login' };
 const frontend = 'https://www.example.org';
 const key = randomBytes(32).toString('hex');
 const storage = { configPath: 'wrangler.storage.jsonc', persist: false, remoteBindings: false, envFiles: [] };
 let proxy, env, cookie;
 
 function call(path, method = 'GET', data, headers = {}, bindings = env) {
-  const options = { method, headers: { Origin: origin, ...headers } };
+  const url = new URL(path, `${origin}/api/`);
+  const options = { method, headers: { Origin: url.origin, ...headers } };
   if (data instanceof Uint8Array) {
     options.headers['Content-Length'] = String(data.length);
     options.body = data;
@@ -32,7 +37,7 @@ function call(path, method = 'GET', data, headers = {}, bindings = env) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(data);
   }
-  return worker.fetch(new Request(new URL(path, `${origin}/api/`), options), bindings);
+  return worker.fetch(new Request(url, options), bindings);
 }
 const admin = (path, method, data, headers) => call(path, method, data, { cookie, ...headers });
 const upload = (meta, file) => admin('admin/files', 'POST', file, { 'X-File-Meta': encodeURIComponent(JSON.stringify(meta)) });
@@ -53,6 +58,73 @@ before(async () => {
   cookie = response.headers.get('set-cookie').split(';')[0];
 });
 after(async () => { await proxy?.dispose(); });
+
+test('Turnstile settings are private, same-origin and required on a deployed hostname', async () => {
+  const path = `${deployed}/api/session/turnstile`;
+  const configured = { ...env, ...turnstile };
+  const response = await call(path, 'GET', null, {}, configured);
+  assert.deepEqual(await response.json(), { siteKey: turnstile.TURNSTILE_SITE_KEY });
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.equal((await call(path, 'GET', null, { Origin: frontend }, configured)).status, 403);
+  assert.equal((await call(path)).status, 503);
+  assert.equal((await call(path, 'GET', null, {}, { ...configured, TURNSTILE_SECRET_KEY: '' })).status, 503);
+  assert.equal((await call(path, 'GET', null, {}, { ...configured, TURNSTILE_SITE_KEY: ' ' })).status, 503);
+  assert.deepEqual(await (await call('session/turnstile')).json(), { siteKey: null });
+  assert.equal((await call('session/turnstile', 'GET', null, {}, { ...env, TURNSTILE_SITE_KEY: 'site' })).status, 503);
+  assert.equal((await call('session', 'POST', { key }, {}, configured)).status, 400);
+});
+
+test('Siteverify receives only the challenge data and its successful response permits a session', async t => {
+  const verify = t.mock.method(globalThis, 'fetch', async () => Response.json(verified));
+  const remoteip = '192.0.2.1';
+  const data = { key, turnstileToken: 'test-token' };
+  const response = await call(`${deployed}/api/session`, 'POST', data, { 'CF-Connecting-IP': remoteip }, { ...env, ...turnstile });
+  assert.equal(response.status, 204);
+  assert.match(response.headers.get('set-cookie'), /^__Host-aneko=/);
+  assert.equal(verify.mock.callCount(), 1);
+  const [url, init] = verify.mock.calls[0].arguments;
+  assert.equal(url, 'https://challenges.cloudflare.com/turnstile/v0/siteverify');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.redirect, 'error');
+  assert.deepEqual(JSON.parse(init.body), { secret: turnstile.TURNSTILE_SECRET_KEY, response: data.turnstileToken, remoteip });
+});
+
+test('the Worker checks the Turnstile proof before comparing the admin key', async t => {
+  const verify = t.mock.method(globalThis, 'fetch', async () => Response.json(verified));
+  const data = { key: 'incorrect', turnstileToken: 'test-token' };
+  const submit = () => call(`${deployed}/api/session`, 'POST', data, {}, { ...env, ...turnstile });
+  verify.mock.mockImplementationOnce(async () => Response.json({ success: false }));
+  assert.equal((await submit()).status, 403);
+  const rejected = await submit();
+  assert.equal(rejected.status, 401);
+  assert.equal(rejected.headers.has('set-cookie'), false);
+  assert.equal(verify.mock.callCount(), 2);
+});
+
+test('key authentication requires a configured, valid Turnstile result for this host and action', async t => {
+  const verify = t.mock.method(globalThis, 'fetch', async () => Response.json({ success: false }));
+  const configured = { ...env, ...turnstile };
+  async function denied(status, token, bindings = configured) {
+    const response = await call(`${deployed}/api/session`, 'POST', { key, turnstileToken: token }, {}, bindings);
+    assert.equal(response.status, status);
+    assert.equal(response.headers.has('set-cookie'), false);
+  }
+  await denied(503, undefined, env);
+  await denied(503, undefined, { ...configured, TURNSTILE_SITE_KEY: '' });
+  await denied(503, undefined, { ...configured, TURNSTILE_SECRET_KEY: '' });
+  for (const token of [undefined, null, 12, {}, '', '  ', 'x'.repeat(2049)]) await denied(400, token);
+  assert.equal(verify.mock.callCount(), 0);
+  for (const result of [{ success: false, 'error-codes': ['timeout-or-duplicate'] }, { ...verified, hostname: 'other.example.org' },
+    { ...verified, action: 'other' }, { success: true }]) {
+    verify.mock.mockImplementationOnce(async () => Response.json(result));
+    await denied(403, 'test-token');
+  }
+  for (const failure of [() => Response.json({ success: 'yes' }), () => new Response(null, { status: 502 }),
+    () => new Response('not JSON'), () => { throw new Error('offline'); }]) {
+    verify.mock.mockImplementationOnce(async () => failure());
+    await denied(503, 'test-token');
+  }
+});
 
 test('fresh deployment serves health and reports missing D1 before login', async () => {
   const unbound = {};
@@ -200,14 +272,14 @@ test('Access validates the signed application identity and shares a time-limited
   const now = Math.floor(Date.now() / 1000);
   const identity = { iss, aud: ['admin'], type: 'app', sub: 'user', email: 'owner@example.org', exp: now + 600 };
   async function callback(claims, validState = true) {
-    const start = await call('session/access', 'POST', null, {}, bindings);
+    const start = await call(`${deployed}/api/session/access`, 'POST', null, {}, bindings);
     assert.equal(start.status, 200);
     const challenge = start.headers.get('set-cookie');
     assert.match(challenge, /HttpOnly.*Secure.*SameSite=Lax/i);
     const { state } = await start.json();
     const headers = { cookie: challenge.split(';')[0] };
     if (claims) headers['Cf-Access-Jwt-Assertion'] = await sign({ ...identity, ...claims }, jwk(privateKey));
-    return call(`session/access/callback?state=${validState ? state : ''}`, 'GET', null, headers, bindings);
+    return call(`${deployed}/api/session/access/callback?state=${validState ? state : ''}`, 'GET', null, headers, bindings);
   }
   const failed = response => {
     assert.equal(response.status, 303);
@@ -232,11 +304,11 @@ test('Access validates the signed application identity and shares a time-limited
   assert.ok(lifetime > 0 && lifetime <= 600);
   const headers = { cookie: session.split(';')[0] };
   for (const path of ['admin/summary', 'mail/messages']) {
-    assert.equal((await call(path, 'GET', null, headers, bindings)).status, 200);
+    assert.equal((await call(`${deployed}/api/${path}`, 'GET', null, headers, bindings)).status, 200);
   }
-  assert.equal((await call('admin/summary', 'GET', null, headers, { ...bindings, ACCESS_AUD: 'new' })).status, 401);
-  assert.equal((await call('session', 'DELETE', null, headers, bindings)).status, 204);
-  assert.equal((await call('admin/summary', 'GET', null, headers, bindings)).status, 401);
+  assert.equal((await call(`${deployed}/api/admin/summary`, 'GET', null, headers, { ...bindings, ACCESS_AUD: 'new' })).status, 401);
+  assert.equal((await call(`${deployed}/api/session`, 'DELETE', null, headers, bindings)).status, 204);
+  assert.equal((await call(`${deployed}/api/admin/summary`, 'GET', null, headers, bindings)).status, 401);
 });
 
 test('JSON size limit does not apply to streamed file uploads', async () => {

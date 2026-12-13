@@ -1,11 +1,12 @@
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { verifyWithJwks } from 'hono/jwt';
 import type { Next } from 'hono';
-import { check, input, text, type ApiContext, type Bindings } from './http.ts';
+import { check, input, isRecord, text, type ApiContext, type Bindings } from './http.ts';
 import { ensureStorage } from './storage.ts';
 
 const lifetime = 12 * 60 * 60;
 const minKeyLength = 8;
+const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const encode = new TextEncoder();
 
 function accessConfig(env: Bindings) {
@@ -33,7 +34,7 @@ async function digest(c: ApiContext, token: string) {
 function cookieName(c: ApiContext) {
   const url = c.get('url');
   if (url.protocol === 'https:') return '__Host-aneko';
-  check(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), 403, '请使用 HTTPS');
+  check(loopback.has(url.hostname), 403, '请使用 HTTPS');
   return 'aneko-local';
 }
 
@@ -52,10 +53,39 @@ async function createSession(c: ApiContext, accessExpiry?: number) {
   setCookie(c, name, token, { path: '/', maxAge: expires - now, httpOnly: true, sameSite: 'Strict', secure: name.startsWith('__Host-') });
 }
 
+function turnstileConfig(c: ApiContext) {
+  const siteKey = c.env.TURNSTILE_SITE_KEY?.trim();
+  const secret = c.env.TURNSTILE_SECRET_KEY?.trim();
+  // Keep local development offline unless a widget is explicitly configured.
+  if (!siteKey && !secret && loopback.has(c.get('url').hostname)) return null;
+  check(siteKey && secret, 503, '管理密钥登录需要配置 Turnstile');
+  return { siteKey, secret };
+}
+
+export function loginChallenge(c: ApiContext) {
+  return c.json({ siteKey: turnstileConfig(c)?.siteKey ?? null });
+}
+
+async function verifyTurnstile(c: ApiContext, token: unknown) {
+  const config = turnstileConfig(c);
+  if (!config) return;
+  check(typeof token === 'string' && token.length <= 2048 && token.trim(), 400, '请先完成人机验证');
+  const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret: config.secret, response: token, remoteip: c.req.header('CF-Connecting-IP') }),
+  }).then(response => response.ok ? response.json<unknown>() : null).catch(() => null);
+  check(isRecord(result) && typeof result.success === 'boolean', 503, '人机验证服务暂不可用，请重试');
+  check(result.success && result.hostname === c.get('url').hostname && result.action === 'admin_login',
+    403, '人机验证未通过或已过期，请重试');
+}
+
 export async function login(c: ApiContext) {
   const { ADMIN } = c.env;
   check(ADMIN && ADMIN.length >= minKeyLength, 503, '尚未配置管理员密钥');
-  const key = text((await input(c)).key, 256);
+  const data = await input(c);
+  await verifyTurnstile(c, data.turnstileToken);
+  const key = text(data.key, 256);
   const expected = await hash(ADMIN);
   const supplied = await hash(key);
   let different = 0;

@@ -17,13 +17,14 @@
     .page-leave-to { translate: calc(-.6 * var(--step)) 0 }
   }
 
-  .gate label, .gate button, .line, .items button, .year h2, .empty, .error {
+  .gate label, .gate .challenge, .gate form > button, .line, .items button, .year h2, .empty, .error {
     animation: rise .36s var(--ease) backwards;
   }
   .line:nth-child(2), .items button:nth-child(2) { animation-delay: 35ms }
   .gate label, .line:nth-child(3), .items button:nth-child(3) { animation-delay: 70ms }
-  .gate .primary, .line:nth-child(n + 4), .items button:nth-child(n + 4) { animation-delay: 105ms }
-  .gate .cloud-login { animation-delay: 140ms }
+  .gate .challenge, .line:nth-child(n + 4), .items button:nth-child(n + 4) { animation-delay: 105ms }
+  .gate .primary { animation-delay: 140ms }
+  .gate .cloud-login { animation-delay: 175ms }
   .empty.loading { animation-delay: .25s }
   .item-move { transition: transform .34s var(--ease) }
   aside { animation: detail .35s var(--ease) }

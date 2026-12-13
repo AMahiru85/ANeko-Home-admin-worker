@@ -8,7 +8,10 @@ export default defineConfig({
   markdown: { syntaxHighlight: false },
   devToolbar: { enabled: false },
   security: {
-    csp: { directives: ["default-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'self'"] },
+    csp: {
+      directives: ["default-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'self'", 'frame-src https://challenges.cloudflare.com'],
+      scriptDirective: { resources: ["'self'", 'https://challenges.cloudflare.com'] },
+    },
   },
   server: { host: '127.0.0.1', port: 8787 },
   vite: {

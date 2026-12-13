@@ -148,11 +148,18 @@ footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left
   .check input { appearance: auto }
   .check input::before { display: none }
 }
-.gate { display: grid; place-items: center; min-height: 100svh }
-.gate form { width: min(320px,82vw); padding-bottom: 9svh }
+.gate { display: grid; grid-template-columns: minmax(0,1fr); place-items: center; min-height: 100svh }
+.gate form { width: min(320px, 100% - 32px); padding-bottom: 9svh; container-type: inline-size }
 .gate h1 { padding: 0; margin-bottom: 34px; font-size: 29px; justify-content: center }
-.gate input, .gate button { height: 48px }
-.gate button { width: 100%; justify-content: center }
+.gate input, .gate form > button { height: 48px }
+.gate form > button { width: 100%; justify-content: center }
+.challenge { display: grid; align-items: center; min-height: 65px; margin-top: 16px; text-align: center; color: var(--quiet); font-size: 14px }
+.challenge > * { grid-area: 1 / 1; min-width: 0 }
+.challenge-widget { line-height: 0 }
+.challenge button { padding: 6px; color: var(--ink); text-decoration: underline; text-underline-offset: 3px }
+@container (width < 300px) {
+  .challenge { min-height: 140px }
+}
 .gate .primary { margin-top: 18px }
 .cloud-login { margin-top: 12px; background: var(--surface) }
 .cloud-login:enabled:hover { background: var(--selection) }
