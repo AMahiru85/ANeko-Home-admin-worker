@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string | boolean | null">
-import { Search, ArrowDown, ArrowUp } from '@lucide/vue';
+import { Search, ArrowDown } from '@lucide/vue';
 
 defineProps<{ title: string; search: string; filters: { label: string; value: T }[]; sort: string }>();
 const term = defineModel<string>('term', { required: true });
@@ -17,6 +17,6 @@ const reverse = defineModel<boolean>('reverse', { required: true });
   </header>
   <div class="filters">
     <button v-for="item in filters" :key="item.value === null ? 0 : String(item.value)" :aria-pressed="filter === item.value" @click="filter = item.value">{{ item.label }}</button>
-    <button class="sort" v-if="sort" @click="reverse = !reverse">{{ sort }}<ArrowUp v-if="reverse" /><ArrowDown v-else /></button>
+    <button class="sort" v-if="sort" :class="{ reverse }" :aria-label="`${sort}，点击反转顺序`" @click="reverse = !reverse">{{ sort }}<ArrowDown /></button>
   </div>
 </template>

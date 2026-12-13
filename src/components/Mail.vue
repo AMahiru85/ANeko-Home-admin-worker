@@ -69,13 +69,13 @@ async function update(patch: MailPatch, send = false) {
     @update:filter="switchFilter" v-model:reverse="reverse" />
   <ListStatus :loading="loading" :error="error" :empty="!rows.length && !active" @retry="reload" />
   <div class="inspector mailbox" :class="{ selected: active }">
-    <div class="items">
+    <div class="items" :key="filter + reverse">
       <button v-for="row in rows" :key="row.id" :aria-pressed="active === row" @click="select(row)">
         <span><small>{{ row.sender }} · {{ row.date.slice(0, 10) }}</small>{{ row.subject }}</span>
         <Star v-if="row.starred" class="star" /><i v-if="row.unread" aria-label="未读" />
       </button>
     </div>
-    <aside v-if="active">
+    <aside v-if="active" :key="active.id">
       <h2>来信<button title="收起详情" aria-label="收起详情" @click="select(null)"><X /></button></h2>
       <div class="actions">
         <button title="星标" aria-label="星标" :aria-pressed="active.starred" @click="update({ starred: !active.starred })"><Star :class="{ star: active.starred }" /></button>

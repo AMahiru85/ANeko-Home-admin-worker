@@ -1,0 +1,50 @@
+/* Keep the navigation fixed while the adjacent views trade places. */
+.page-leave-active { position: absolute; inset: 0 0 auto; pointer-events: none; user-select: none }
+@media (max-width: 800px) {
+  .page-leave-active { inset-inline: 5vw; width: auto }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .access-enter-active { transition: opacity .32s ease-out, translate .48s var(--ease) }
+  .access-leave-active { transition: opacity .15s, translate .15s ease-in; pointer-events: none }
+  .access-enter-from { opacity: 0; translate: 0 14px }
+  .access-leave-to { opacity: 0; translate: 0 -6px }
+  .page-enter-active { transition: translate .4s var(--ease), opacity .23s .06s ease-out }
+  .page-leave-active { transition: translate .16s ease-in, opacity .13s ease-in }
+  .page-enter-from { opacity: 0; translate: 0 var(--step) }
+  .page-leave-to { opacity: 0; translate: 0 calc(-.6 * var(--step)) }
+  @media (max-width: 800px) {
+    .page-enter-from { translate: var(--step) 0 }
+    .page-leave-to { translate: calc(-.6 * var(--step)) 0 }
+  }
+
+  .gate label, .gate .primary, .line, .items button, .year h2, .empty, .error {
+    animation: rise .36s var(--ease) backwards;
+  }
+  .line:nth-child(2), .items button:nth-child(2) { animation-delay: 35ms }
+  .gate label, .line:nth-child(3), .items button:nth-child(3) { animation-delay: 70ms }
+  .gate .primary, .line:nth-child(n + 4), .items button:nth-child(n + 4) { animation-delay: 105ms }
+  .empty.loading { animation-delay: .25s }
+  .item-move { transition: transform .34s var(--ease) }
+  aside { animation: detail .35s var(--ease) }
+  .editor .copy, .editor h2 { animation: reveal .26s ease-out }
+  dialog[open] { animation: unfold .32s var(--ease) }
+  dialog[open]::backdrop { animation: reveal .22s ease-out }
+
+  button svg, .brand img, .gallery img { transition: translate .25s var(--ease), scale .25s var(--ease), rotate .32s var(--ease) }
+  button:enabled:active, a:active { scale: .97 }
+  .sort:active, .line:active, .items button:active { scale: .99 }
+  @media (hover: hover) {
+    .editor header button:hover { background: var(--hover) }
+    .language-trigger:hover svg, .sections button:hover svg { scale: 1.1 }
+    .line:hover svg, .logout:hover svg, .gate .primary:hover svg { translate: 3px 0 }
+    .gallery button:hover img { scale: 1.035 }
+    button.brand:hover img { rotate: -8deg }
+  }
+}
+@keyframes rise { from { opacity: 0; translate: 0 9px } }
+@keyframes detail { from { opacity: 0; translate: 16px 0 } }
+@keyframes reveal { from { opacity: 0 } }
+@keyframes unfold { from { opacity: 0; translate: 0 12px; scale: .97 } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, dialog::backdrop { animation: none !important; transition: none !important }
+}

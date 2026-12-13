@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref } from 'vue';
-import { ChevronRight, Plus, Save, Trash2, X } from '@lucide/vue';
+import { ChevronRight, Plus, Save, Trash2 } from '@lucide/vue';
 import { errorMessage, get, write } from '../lib/api';
 import { useEditableList } from '../lib/list';
 import type { Post, PostSummary } from '../lib/types';
 import Toolbar from './Toolbar.vue';
 import ListStatus from './ListStatus.vue';
+import EditorHeader from './EditorHeader.vue';
 
 const { items, loading, error, reload, term, filter, reverse, matches, editor, busy, problem, persist } =
   useEditableList<PostSummary, boolean>('blog', 'admin/posts');
@@ -47,6 +48,11 @@ function save(remove = false) {
     problem.value = '请填写标题和分类，发布时还需要正文';
     return;
   }
+  if (!remove && p.published && !!p.title_en.trim() !== !!p.body_en.trim()) {
+    english.value = true;
+    problem.value = '请补全英文标题和正文，或将两者留空';
+    return;
+  }
   const { id, ...fields } = p;
   const path = id ? `admin/posts/${id}` : 'admin/posts';
   if (remove) return persist(() => write(path, 'DELETE'));
@@ -60,7 +66,7 @@ function save(remove = false) {
     <button class="primary" @click="edit()"><Plus />写文章</button>
   </Toolbar>
   <ListStatus :loading="loading" :error="error" :empty="!years.size" @retry="reload" />
-  <section class="year" v-for="[year, entries] in years" :key="year">
+  <section class="year" v-for="[year, entries] in years" :key="`${year}-${filter}-${reverse}`">
     <h2>{{ year }}</h2>
     <div>
       <button class="line" v-for="entry in entries" :key="entry.id" @click="edit(entry.id)">
@@ -72,27 +78,21 @@ function save(remove = false) {
   </section>
   <dialog ref="editor" @cancel.prevent="close" @close="post = null" aria-label="编辑文章">
     <form class="editor" v-if="post" @submit.prevent="save()">
-      <header>
-        <div class="actions">
-          <button type="button" :aria-pressed="!english" @click="english = false">中文</button>
-          <button type="button" :aria-pressed="english" @click="english = true">English</button>
-        </div>
-        <button type="button" title="关闭" aria-label="关闭" @click="close"><X /></button>
-      </header>
+      <EditorHeader v-model="english" :busy="busy" :title="post.id ? '编辑文章' : '写文章'"
+        :english-title="post.id ? 'Edit post' : 'New post'" @close="close" />
       <div class="properties">
         <label>日期<input type="date" v-model="post.date" required></label>
         <label>短地址<input v-model.trim="post.slug" placeholder="自动生成" :required="!!post.id" maxlength="100"></label>
-        <label v-if="english">英文分类<input v-model="post.category_en" :placeholder="post.category" maxlength="48"></label>
-        <label v-else>分类<input v-model="post.category" maxlength="48" required></label>
+        <label class="copy" :key="String(english)">{{ english ? 'Category' : '分类' }}
+          <input v-model="post[english ? 'category_en' : 'category']" :placeholder="english ? post.category : ''" maxlength="48" :required="!english">
+        </label>
       </div>
-      <template v-if="english">
-        <input class="headline" v-model="post.title_en" placeholder="Title" aria-label="英文标题" maxlength="180">
-        <textarea v-model="post.body_en" placeholder="Write here…" aria-label="英文正文" maxlength="120000" />
-      </template>
-      <template v-else>
-        <input class="headline" v-model="post.title" placeholder="文章标题" aria-label="文章标题" maxlength="180" required>
-        <textarea v-model="post.body" placeholder="写点什么…" aria-label="正文" maxlength="120000" />
-      </template>
+      <div class="copy" :key="String(english)" :lang="english ? 'en' : 'zh-CN'">
+        <input class="headline" v-model="post[english ? 'title_en' : 'title']" :placeholder="english ? post.title || 'Title' : '文章标题'"
+          :aria-label="english ? '英文标题' : '文章标题'" maxlength="180" :required="!english">
+        <textarea v-model="post[english ? 'body_en' : 'body']" :placeholder="english ? 'Write here…' : '写点什么…'"
+          :aria-label="english ? '英文正文' : '正文'" maxlength="120000" />
+      </div>
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       <footer>
         <button type="button" class="danger" v-if="post.id" title="删除文章" aria-label="删除文章" :disabled="busy" @click="save(true)"><Trash2 /></button>
