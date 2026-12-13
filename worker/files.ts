@@ -1,5 +1,5 @@
 import { imageSize } from 'image-size';
-import { check, flag, input, isRecord, text, type ApiContext, type DbRow } from './http.ts';
+import { bucket, check, flag, input, isRecord, text, type ApiContext, type DbRow } from './http.ts';
 import type { FileKind, StoredFile } from '../src/lib/types.ts';
 
 type PublicFile = Pick<StoredFile, 'id' | 'name' | 'folder' | 'width' | 'height' | 'bytes'>;
@@ -34,7 +34,7 @@ async function inspect(bucket: R2Bucket, id: string, size: number) {
 }
 
 export async function upload(c: ApiContext) {
-  const { DB, BUCKET } = c.env;
+  const BUCKET = bucket(c);
   const size = Number(c.req.header('Content-Length'));
   check(size > 0 && c.req.raw.body, 400, '请选择非空文件');
   check(size <= 96 * 1024 * 1024, 413, '单个文件不能超过 96 MiB');
@@ -52,7 +52,7 @@ export async function upload(c: ApiContext) {
   try {
     const info = await inspect(BUCKET, id, object.size);
     check(data.kind === 'drive' || info[1], 415, '相册仅支持 JPEG、PNG、WebP、GIF 和 AVIF 图片');
-    await DB.prepare(`INSERT INTO files (id,kind,name,name_en,folder,folder_en,published,bytes,mime,width,height,created)
+    await c.get('db').prepare(`INSERT INTO files (id,kind,name,name_en,folder,folder_en,published,bytes,mime,width,height,created)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, data.kind, ...fields, object.size, ...info, Date.now()).run();
   } catch (error) {
     await BUCKET.delete(key(id));
@@ -63,10 +63,10 @@ export async function upload(c: ApiContext) {
 
 export async function editFile(c: ApiContext) {
   const id = c.req.param('id');
-  const kind = await c.env.DB.prepare('SELECT kind FROM files WHERE id=?').bind(id).first<FileKind>('kind');
+  const kind = await c.get('db').prepare('SELECT kind FROM files WHERE id=?').bind(id).first<FileKind>('kind');
   check(kind, 404, '文件不存在');
   const fields = metadata(await input(c), kind);
-  const result = await c.env.DB.prepare('UPDATE files SET name=?, name_en=?, folder=?, folder_en=?, published=? WHERE id=?')
+  const result = await c.get('db').prepare('UPDATE files SET name=?, name_en=?, folder=?, folder_en=?, published=? WHERE id=?')
     .bind(...fields, id).run();
   check(result.meta.changes, 404, '文件不存在');
   return c.body(null, 204);
@@ -74,11 +74,12 @@ export async function editFile(c: ApiContext) {
 
 export async function removeFile(c: ApiContext) {
   const id = c.req.param('id')!;
+  const BUCKET = bucket(c);
   // Hide the entry before removing its object. A failed R2 delete remains retryable.
-  const result = await c.env.DB.prepare('UPDATE files SET published=0 WHERE id=?').bind(id).run();
+  const result = await c.get('db').prepare('UPDATE files SET published=0 WHERE id=?').bind(id).run();
   check(result.meta.changes, 404, '文件不存在');
-  await c.env.BUCKET.delete(key(id));
-  await c.env.DB.prepare('DELETE FROM files WHERE id=?').bind(id).run();
+  await BUCKET.delete(key(id));
+  await c.get('db').prepare('DELETE FROM files WHERE id=?').bind(id).run();
   return c.body(null, 204);
 }
 
@@ -86,11 +87,11 @@ export function serveFile(admin: boolean) {
   return async (c: ApiContext) => {
     const id = c.req.param('id')!;
     const query = 'SELECT name, name_en, mime, width FROM files WHERE id=?' + (admin ? '' : ' AND published=1');
-    const row = await c.env.DB.prepare(query).bind(id).first<Download>();
+    const row = await c.get('db').prepare(query).bind(id).first<Download>();
     check(row, 404, '文件不存在');
     const preview = c.req.query('preview') === '1';
     check(!preview || row.width, 404, '该文件没有预览');
-    const object = await c.env.BUCKET.get(key(id));
+    const object = await bucket(c).get(key(id));
     check(object, 404, '原件不存在');
     const name = c.req.query('lang') === 'en' && row.name_en || row.name;
     const encoded = encodeURIComponent(name).replace(/['()*]/g, s => '%' + s.charCodeAt(0).toString(16));
@@ -105,7 +106,7 @@ export function serveFile(admin: boolean) {
 export async function adminFiles(c: ApiContext) {
   const kind = c.req.query('kind');
   check(kind === 'gallery' || kind === 'drive');
-  const { results } = await c.env.DB.prepare(`SELECT id, name, name_en, folder, folder_en, published, bytes, width, height
+  const { results } = await c.get('db').prepare(`SELECT id, name, name_en, folder, folder_en, published, bytes, width, height
     FROM files WHERE kind=? ORDER BY created DESC`).bind(kind).all<DbRow<StoredFile>>();
   return c.json(results.map(row => ({ ...row, published: !!row.published })));
 }
@@ -116,7 +117,7 @@ export function publicFiles(kind: FileKind) {
     const labels = english
       ? "coalesce(nullif(name_en, ''), name) AS name, coalesce(nullif(folder_en, ''), folder) AS folder"
       : 'name, folder';
-    const { results } = await c.env.DB.prepare(`SELECT id, ${labels}, width, height, bytes FROM files
+    const { results } = await c.get('db').prepare(`SELECT id, ${labels}, width, height, bytes FROM files
       WHERE kind=? AND published=1 ORDER BY created DESC`).bind(kind).all<PublicFile>();
     const base = c.get('url').origin + '/api/files/';
     const preview = (id: string) => `${base}${id}?preview=1`;

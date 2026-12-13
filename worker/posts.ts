@@ -16,13 +16,13 @@ function publicFields(c: ApiContext, detail = false) {
 }
 
 export async function listPosts(c: ApiContext) {
-  const { results } = await c.env.DB.prepare(`SELECT ${publicFields(c)} FROM posts
+  const { results } = await c.get('db').prepare(`SELECT ${publicFields(c)} FROM posts
     WHERE published = 1 ORDER BY date DESC, rowid DESC`).all<Listing>();
   return c.json(results);
 }
 
 export async function article(c: ApiContext) {
-  const row = await c.env.DB.prepare(`SELECT ${publicFields(c, true)} FROM posts WHERE slug = ? AND published = 1`)
+  const row = await c.get('db').prepare(`SELECT ${publicFields(c, true)} FROM posts WHERE slug = ? AND published = 1`)
     .bind(c.req.param('slug')).first<Listing & { body: string }>();
   check(row, 404, '文章不存在');
   const { body, ...summary } = row;
@@ -30,12 +30,12 @@ export async function article(c: ApiContext) {
 }
 
 export async function adminPosts(c: ApiContext) {
-  const { results } = await c.env.DB.prepare(`SELECT ${summaryFields} FROM posts ORDER BY date DESC, rowid DESC`).all<DbRow<PostSummary>>();
+  const { results } = await c.get('db').prepare(`SELECT ${summaryFields} FROM posts ORDER BY date DESC, rowid DESC`).all<DbRow<PostSummary>>();
   return c.json(results.map(row => ({ ...row, published: !!row.published })));
 }
 
 export async function adminPost(c: ApiContext) {
-  const row = await c.env.DB.prepare(`SELECT ${summaryFields}, body, body_en, category_en FROM posts WHERE id = ?`)
+  const row = await c.get('db').prepare(`SELECT ${summaryFields}, body, body_en, category_en FROM posts WHERE id = ?`)
     .bind(c.req.param('id')).first<DbRow<Post>>();
   check(row, 404, '文章不存在');
   return c.json({ ...row, published: !!row.published });
@@ -60,7 +60,7 @@ export async function savePost(c: ApiContext) {
     : `INSERT INTO posts (slug,date,published,title,category,body,title_en,category_en,body_en,minutes,minutes_en,id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`;
   const key = id ?? crypto.randomUUID();
   try {
-    const result = await c.env.DB.prepare(sql).bind(...fields, key).run();
+    const result = await c.get('db').prepare(sql).bind(...fields, key).run();
     check(result.meta.changes, 404, '文章不存在');
   } catch (error) {
     check(!(error instanceof Error && error.message.includes('UNIQUE constraint failed: posts.slug')), 409, '短地址已使用');
@@ -70,7 +70,7 @@ export async function savePost(c: ApiContext) {
 }
 
 export async function deletePost(c: ApiContext) {
-  const result = await c.env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(c.req.param('id')).run();
+  const result = await c.get('db').prepare('DELETE FROM posts WHERE id = ?').bind(c.req.param('id')).run();
   check(result.meta.changes, 404, '文章不存在');
   return c.body(null, 204);
 }

@@ -1,23 +1,19 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "aneko-admin",
+  "name": "aneko-home-admin-worker",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-12",
   "assets": {
     "directory": "./dist",
     "run_worker_first": ["/api/*"]
   },
-  "d1_databases": [{
-    "binding": "DB",
-    "database_name": "aneko-admin-db",
-    // Replace with the remote database UUID before deploying.
-    "database_id": "00000000-0000-0000-0000-000000000000",
-    "preview_database_id": "aneko-admin-local",
-    "migrations_dir": "migrations"
-  }],
-  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "aneko-admin-files" }],
   // Optional: enable Email Sending and set MAIL_FROM before enabling this binding.
   // "send_email": [{ "name": "EMAIL" }],
-  // Set ADMIN as a Worker secret (pnpm exec wrangler secret put ADMIN), never in vars.
-  "vars": { "SITE_ORIGIN": "" }
+  // DB, BUCKET and variables are managed in the dashboard. This list replaces
+  // Wrangler's default keep_bindings, so it must include secret types too.
+  "unsafe": {
+    "metadata": {
+      "keep_bindings": ["d1", "r2_bucket", "plain_text", "json", "secret_text", "secret_key"]
+    }
+  }
 }

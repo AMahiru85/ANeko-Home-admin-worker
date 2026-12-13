@@ -24,7 +24,7 @@ pnpm dev
 
 首次启动会在 `.dev.vars` 不存在时创建它。登录时使用其中的 `ADMIN` 值，不要输入变量名。已有配置不会被覆盖。
 
-`pnpm dev` 应用本地 D1 迁移并同时启动 Astro 和 Wrangler。打开 `http://127.0.0.1:8787/`，页面支持热更新，`/api` 代理至本地 Worker 的 `8788` 端口。修改绑定后重启开发服务。本地数据只在 `.wrangler/state/` 持久化，不会随部署上传。新建数据库为空。
+`pnpm dev` 应用本地 D1 迁移并同时启动 Astro 和 Wrangler。打开 `http://127.0.0.1:8787/`，页面支持热更新，`/api` 代理至本地 Worker 的 `8788` 端口。开发、预览、测试和迁移使用 `wrangler.storage.jsonc`，不要用它部署。修改绑定后重启开发服务。本地数据只在 `.wrangler/state/` 持久化，不会随部署上传。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -35,27 +35,23 @@ pnpm dev
 
 ## 首次部署
 
-1. 登录目标 Cloudflare 账户，确认 R2 已启用。使用已有资源时直接填入相应名称和 ID；新建时执行：
+**先部署 Worker，再在 Cloudflare 控制台绑定资源。** 生产配置 `wrangler.jsonc` 不指定数据库 ID 或桶名，不会在部署时创建 D1 或 R2。
 
-   ```sh
-   pnpm exec wrangler login
-   pnpm exec wrangler d1 create aneko-admin-db
-   pnpm exec wrangler r2 bucket create aneko-admin-files
-   ```
+1. 在 Workers Builds 连接本仓库，Worker 名称 `aneko-home-admin-worker`，根目录 `/`，构建命令 `pnpm build`，部署命令 `npx wrangler deploy`。也可在本地登录 Wrangler 后执行 `pnpm run deploy`。未绑定时登录页和 `GET /api/health` 可访问，数据接口返回 503。
+2. 打开该 Worker 的「绑定」页面，添加 D1 数据库，变量名填 `DB`。选用已有数据库或新建空库，按下文初始化表。数据库和桶的实际名称可自选，**绑定变量名区分大小写**。
+3. 在「设置 → 变量和机密」添加密钥 `ADMIN`（Secret，8 到 256 个字符，建议至少 32 位随机字符，勿复用本地密钥）。保存并部署后即可登录和管理博客。要对接个人主页，再添加文本变量 `SITE_ORIGIN`，例如 `https://www.example.com`，不带路径和末尾斜杠。留空不接受其他来源，不要使用 `*`。
+4. 需要上传、预览、下载、删除文件或收信时，在「绑定」添加 R2 存储桶，变量名填 `BUCKET`，保存并部署。桶必须保持私有，不要开通公共访问或绑定公共域名。
 
-2. 在 `wrangler.jsonc` 将全零 `database_id` 替换为实际 D1 UUID，核对 `database_name`、`bucket_name`。保留唯一的 `DB` 和 `BUCKET` 绑定，`preview_database_id` 只用于本地开发。不要给桶开启公开访问或绑定公共域名。
-3. 将 `vars.SITE_ORIGIN` 设置为个人主页的精确来源（例如 `https://www.example.com`，不带路径和末尾斜杠），留空时不接受其他来源。不要使用 `*`。
-4. 执行迁移、部署并设置密钥。`ADMIN` 长度为 8 到 256 个字符，线上建议使用密码管理器生成至少 32 个字符的随机密钥。**不要复用本地密钥**。未配置密钥时无法登录，私有接口关闭。
+生产配置通过 `unsafe.metadata.keep_bindings` 请求在后续部署中沿用控制台的 D1、R2、变量和密钥。Wrangler 会提示 `unsafe` 是实验性字段；预检显示 `No bindings found` 表示本地生产配置未声明资源，不代表远端没有绑定。升级 Wrangler 后请复核绑定。
 
-   ```sh
-   pnpm db:remote
-   pnpm run deploy
-   pnpm exec wrangler secret put ADMIN
-   ```
+会话有效期 12 小时，使用 HttpOnly、Secure、SameSite=Strict 的主机 Cookie。退出会撤销当前会话，轮换密钥会使全部旧会话失效。建议在 Cloudflare 侧对 `POST /api/session` 配置速率限制。
 
-5. 访问 Worker 的 HTTPS 地址登录。会话有效期 12 小时，使用 HttpOnly、Secure、SameSite=Strict 的主机 Cookie。退出会撤销当前会话，轮换密钥会使全部旧会话失效。
+### 初始化 D1
 
-使用 Workers Builds 时只连接本仓库，根目录 `/`，构建命令 `pnpm build`，部署命令 `pnpm exec wrangler deploy`。后续有新的 SQL 迁移时先运行 `pnpm db:remote`，再发布对应代码。建议在 Cloudflare 侧对 `POST /api/session` 配置速率限制。
+绑定不会自动建表。对空库任选一种方式，已有表不要重复初始化：
+
+- **控制台**：在对应 D1 数据库的控制台执行 [migrations/0001_storage.sql](migrations/0001_storage.sql) 中的 SQL。以后按文件编号手动执行新增的迁移。此方式不会写入 Wrangler 迁移记录，不要再对同一库直接运行初始迁移。
+- **Wrangler**：确认 `wrangler.storage.jsonc` 的 `database_name` 与线上所选 D1 的实际名称相同（默认 `aneko-admin-db`），执行 `pnpm exec wrangler login` 和 `pnpm db:remote`。该命令按库名定位，不会读取控制台中 Worker 的绑定。后续有新迁移时再次执行 `pnpm db:remote`。
 
 ## 对接前台
 
@@ -74,5 +70,5 @@ pnpm dev
 
 ## 私人邮件（可选）
 
-- **收信**：开启 Cloudflare Email Routing，在 `wrangler.jsonc` 的 `vars` 中添加 `MAIL_TO`，只将这个地址的规则路由到本 Worker。其他收件地址和超过 8 MiB 的来信会被拒收。D1 保存纯文本摘要和状态，R2 保存完整 `.eml` 供下载。
-- **发信**：在 Cloudflare Email Service 开通 Email Sending 并验证发信域名。取消 `send_email` 绑定注释，在 `vars` 设置 `MAIL_FROM` 为已授权的发件地址，重新部署。未配置时发送按钮禁用，回复接口返回 503，草稿仍可读写。收发能力需要分别配置，D1 和 R2 本身不负责投递。
+- **收信**：先完成 D1 初始化和 R2 绑定，再开启 Cloudflare Email Routing，在 Worker 控制台添加文本变量 `MAIL_TO`，只将这个地址的规则路由到本 Worker。其他收件地址和超过 8 MiB 的来信会被拒收。D1 保存纯文本摘要和状态，R2 保存完整 `.eml` 供下载。
+- **发信**：在 Cloudflare Email Service 开通 Email Sending 并验证发信域名。取消 `wrangler.jsonc` 中 `send_email` 绑定的注释，在 Worker 控制台设置文本变量 `MAIL_FROM` 为已授权的发件地址，重新部署。未配置时发送按钮禁用，回复接口返回 503，草稿仍可读写。收发能力需要分别配置，D1 和 R2 本身不负责投递。

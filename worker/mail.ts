@@ -1,5 +1,5 @@
 import PostalMime from 'postal-mime';
-import { check, flag, input, text, type ApiContext, type Bindings, type DbRow } from './http.ts';
+import { bucket, check, flag, input, text, type ApiContext, type Bindings, type DbRow } from './http.ts';
 import type { MailItem } from '../src/lib/types.ts';
 
 export async function receive(message: ForwardableEmailMessage, env: Bindings) {
@@ -7,6 +7,7 @@ export async function receive(message: ForwardableEmailMessage, env: Bindings) {
     return message.setReject('Unknown recipient');
   }
   if (message.rawSize > 8 * 1024 * 1024) return message.setReject('Message too large');
+  if (!env.DB?.prepare || !env.BUCKET?.put) return message.setReject('Mail storage unavailable');
   const raw = await new Response(message.raw).arrayBuffer();
   const mail = await PostalMime.parse(raw);
   const address = mail.from?.address || message.from;
@@ -25,7 +26,7 @@ export async function receive(message: ForwardableEmailMessage, env: Bindings) {
 }
 
 export async function listMail(c: ApiContext) {
-  const { results } = await c.env.DB.prepare('SELECT * FROM messages ORDER BY date DESC').all<DbRow<MailItem>>();
+  const { results } = await c.get('db').prepare('SELECT * FROM messages ORDER BY date DESC').all<DbRow<MailItem>>();
   return c.json(results.map(row => ({ ...row, starred: !!row.starred, unread: !!row.unread })));
 }
 
@@ -46,13 +47,14 @@ export async function updateMail(c: ApiContext) {
     return flag(value);
   });
   const fields = keys.map(k => `${k}=?`).join(',');
-  const result = await c.env.DB.prepare(`UPDATE messages SET ${fields} WHERE id=?`).bind(...values, c.req.param('id')).run();
+  const result = await c.get('db').prepare(`UPDATE messages SET ${fields} WHERE id=?`).bind(...values, c.req.param('id')).run();
   check(result.meta.changes, 404, '邮件不存在');
   return c.body(null, 204);
 }
 
 export async function reply(c: ApiContext) {
-  const { EMAIL, MAIL_FROM, DB } = c.env;
+  const { EMAIL, MAIL_FROM } = c.env;
+  const DB = c.get('db');
   const body = text((await input(c)).text, 30000);
   const row = await DB.prepare('SELECT id,address,subject,draft FROM messages WHERE id=?').bind(c.req.param('id'))
     .first<Pick<MailItem, 'id' | 'address' | 'subject' | 'draft'>>();
@@ -71,7 +73,7 @@ export async function reply(c: ApiContext) {
 export async function original(c: ApiContext) {
   const id = c.req.param('id');
   check(id && /^[a-f0-9-]{36}$/.test(id), 404, '原件不存在');
-  const file = await c.env.BUCKET.get(`mail/${id}.eml`);
+  const file = await bucket(c).get(`mail/${id}.eml`);
   check(file, 404, '原件不存在');
   c.header('Content-Disposition', `attachment; filename="${id}.eml"`);
   c.header('Content-Type', 'application/octet-stream');

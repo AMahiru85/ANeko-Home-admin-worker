@@ -24,7 +24,8 @@ function cookieName(c: ApiContext) {
 }
 
 export async function login(c: ApiContext) {
-  const { ADMIN, DB } = c.env;
+  const { ADMIN } = c.env;
+  const DB = c.get('db');
   check(ADMIN && ADMIN.length >= minKeyLength, 503, '尚未配置管理员密钥');
   const name = cookieName(c);
   const key = text((await input(c)).key, 256);
@@ -46,14 +47,14 @@ export async function requireAdmin(c: ApiContext, next: Next) {
   const token = getCookie(c, cookieName(c));
   check(c.env.ADMIN && c.env.ADMIN.length >= minKeyLength && token, 401, '请先登录');
   const id = await digest(c, token);
-  const valid = await c.env.DB.prepare('SELECT 1 FROM sessions WHERE digest = ? AND expires > unixepoch()').bind(id).first();
+  const valid = await c.get('db').prepare('SELECT 1 FROM sessions WHERE digest = ? AND expires > unixepoch()').bind(id).first();
   check(valid, 401, '登录已过期');
   c.set('session', id);
   return next();
 }
 
 export async function logout(c: ApiContext) {
-  await c.env.DB.prepare('DELETE FROM sessions WHERE digest = ?').bind(c.get('session')).run();
+  await c.get('db').prepare('DELETE FROM sessions WHERE digest = ?').bind(c.get('session')).run();
   const name = cookieName(c);
   deleteCookie(c, name, { path: '/', secure: name.startsWith('__Host-') });
   return c.body(null, 204);

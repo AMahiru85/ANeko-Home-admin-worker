@@ -8,6 +8,7 @@ import worker from '../worker/index.ts';
 const origin = 'https://admin.example.org';
 const frontend = 'https://www.example.org';
 const key = randomBytes(32).toString('hex');
+const storage = { configPath: 'wrangler.storage.jsonc', persist: false, remoteBindings: false, envFiles: [] };
 let proxy, env, cookie;
 
 function call(path, method = 'GET', data, headers = {}, bindings = env) {
@@ -25,7 +26,7 @@ const admin = (path, method, data, headers) => call(path, method, data, { cookie
 const upload = (meta, file) => admin('admin/files', 'POST', file, { 'X-File-Meta': encodeURIComponent(JSON.stringify(meta)) });
 
 before(async () => {
-  proxy = await getPlatformProxy({ persist: false, remoteBindings: false, envFiles: [] });
+  proxy = await getPlatformProxy(storage);
   const bucket = proxy.env.BUCKET;
   // Node streams lose their length across the Wrangler proxy, unlike native Worker requests.
   const BUCKET = {
@@ -43,6 +44,45 @@ before(async () => {
   cookie = response.headers.get('set-cookie').split(';')[0];
 });
 after(async () => { await proxy?.dispose(); });
+
+test('fresh deployment serves health and reports missing D1 before login', async () => {
+  const unbound = {};
+  const health = await call('health', 'GET', null, {}, unbound);
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).ok, true);
+  for (const path of ['admin/summary', 'posts', 'session']) {
+    const response = await call(path, path === 'session' ? 'POST' : 'GET', null, {}, unbound);
+    assert.equal(response.status, 503);
+    assert.match((await response.json()).error, /D1.*DB/);
+  }
+});
+
+test('empty D1 reports missing migrations without exposing SQL errors', async t => {
+  const empty = await getPlatformProxy(storage);
+  t.after(() => empty.dispose());
+  const response = await call('session', 'POST', { key }, {}, { ADMIN: key, DB: empty.env.DB });
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /数据库迁移/);
+});
+
+test('D1 alone supports login and posts; missing R2 blocks file changes and incoming mail', async () => {
+  const dbOnly = { ...env, BUCKET: undefined };
+  assert.equal((await call('session', 'POST', { key }, {}, dbOnly)).status, 204);
+  assert.equal((await call('admin/posts', 'GET', null, { cookie }, dbOnly)).status, 200);
+  const failed = await call('admin/files', 'POST', Buffer.from('file'), { cookie }, dbOnly);
+  assert.equal(failed.status, 503);
+  assert.match((await failed.json()).error, /R2.*BUCKET/);
+  const { id } = await (await upload({ kind: 'drive', name: 'file', published: true }, Buffer.from('file'))).json();
+  assert.equal((await call(`admin/files/${id}`, 'DELETE', null, { cookie }, dbOnly)).status, 503);
+  assert.equal((await call(`files/${id}`, 'GET', null, {}, dbOnly)).status, 503);
+  assert.equal((await call(`files/${id}`)).status, 200);
+  await admin(`admin/files/${id}`, 'DELETE');
+  for (const bindings of [dbOnly, { ...env, DB: undefined }]) {
+    let reason;
+    await worker.email({ to: env.MAIL_TO, rawSize: 20, setReject: message => { reason = message; } }, bindings);
+    assert.match(reason, /storage unavailable/);
+  }
+});
 
 test('anonymous, allowed origins and session lifetime', async () => {
   assert.equal((await call('admin/summary')).status, 401);

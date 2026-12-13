@@ -3,20 +3,25 @@ import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
 
 export type Bindings = {
-  DB: D1Database;
-  BUCKET: R2Bucket;
+  DB?: D1Database;
+  BUCKET?: R2Bucket;
   ADMIN?: string;
   SITE_ORIGIN?: string;
   MAIL_TO?: string;
   MAIL_FROM?: string;
   EMAIL?: SendEmail;
 };
-export type ApiEnv = { Bindings: Bindings; Variables: { session: string; url: URL } };
+export type ApiEnv = { Bindings: Bindings; Variables: { db: D1Database; session: string; url: URL } };
 export type ApiContext = Context<ApiEnv>;
 export type DbRow<T> = { [K in keyof T]: T[K] extends boolean ? 0 | 1 : T[K] };
 
 export function check(condition: unknown, status: HTTPException['status'] = 400, message = '请检查输入内容'): asserts condition {
   if (!condition) throw new HTTPException(status, { message });
+}
+
+export function bucket(c: ApiContext) {
+  check(c.env.BUCKET?.get, 503, '尚未绑定 R2 存储桶（BUCKET）');
+  return c.env.BUCKET;
 }
 
 export function text(value: unknown, length: number, optional = false) {

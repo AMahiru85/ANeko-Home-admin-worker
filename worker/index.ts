@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { jsonLimit, requestPolicy, type ApiEnv, type Bindings } from './http.ts';
+import { check, jsonLimit, requestPolicy, type ApiEnv, type Bindings } from './http.ts';
 import { login, logout, requireAdmin } from './auth.ts';
 import { adminPosts, adminPost, savePost, deletePost, listPosts, article } from './posts.ts';
 import { adminFiles, upload, editFile, removeFile, publicFiles, serveFile } from './files.ts';
@@ -11,6 +11,11 @@ const app = new Hono<ApiEnv>();
 app.use('*', requestPolicy);
 app.get('/api/health', c => c.json({ service: 'aneko-admin', ok: true }));
 app.all('/api/health', c => c.json({ error: 'Method not allowed' }, 405, { Allow: 'GET, HEAD' }));
+app.use('/api/*', async (c, next) => {
+  check(c.env.DB?.prepare, 503, '尚未绑定 D1 数据库（DB）');
+  c.set('db', c.env.DB);
+  return next();
+});
 app.get('/api/posts', listPosts);
 app.get('/api/posts/:slug', article);
 app.get('/api/gallery', publicFiles('gallery'));
@@ -26,7 +31,7 @@ app.post('/api/mail/messages/:id/reply', jsonLimit, reply);
 
 app.use('/api/admin/*', requireAdmin);
 app.get('/api/admin/summary', async c => {
-  const counts = await c.env.DB.prepare(`SELECT (SELECT count(*) FROM posts) AS blog,
+  const counts = await c.get('db').prepare(`SELECT (SELECT count(*) FROM posts) AS blog,
     (SELECT count(*) FROM files WHERE kind='gallery') AS gallery,
     (SELECT count(*) FROM files WHERE kind='drive') AS drive,
     (SELECT count(*) FROM messages WHERE folder='inbox') AS mail`).first<Summary['counts']>();
@@ -47,6 +52,9 @@ app.get('/api/admin/original/:id', original);
 app.notFound(c => c.json({ error: 'Not found' }, 404));
 app.onError((error, c) => {
   if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
+  if (/no such table: (sessions|posts|files|messages)\b/i.test(error.message)) {
+    return c.json({ error: 'D1 数据表未初始化，请先执行数据库迁移' }, 503);
+  }
   console.error('Worker request failed', error.name, error.message);
   return c.json({ error: '暂时无法完成操作，请稍后重试' }, 500);
 });
