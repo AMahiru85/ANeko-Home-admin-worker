@@ -1,5 +1,5 @@
 import { check, flag, input, text, type ApiContext, type DbRow } from './http.ts';
-import type { Post, PostSummary } from '../src/lib/types.ts';
+import { POST_BODY_LIMIT, type Post, type PostSummary } from '../src/lib/types.ts';
 
 type Listing = Pick<Post, 'slug' | 'date' | 'title' | 'category'> & { minutes: number };
 const summaryFields = 'id, title, slug, date, category, published';
@@ -43,7 +43,7 @@ export async function savePost(c: ApiContext) {
   const published = flag(p.published);
   // Indentation and trailing spaces are significant in Markdown.
   const body = p.body;
-  check(typeof body === 'string' && body.length <= 120000 && (!published || body.trim()));
+  check(typeof body === 'string' && body.length <= POST_BODY_LIMIT && (!published || body.trim()));
   const fields = [slug, date, published, text(p.title, 180), text(p.category, 48), body, Math.max(1, Math.ceil(body.length / 400))];
   // Existing D1 tables require minutes_en on insert but have no default for it.
   const sql = id

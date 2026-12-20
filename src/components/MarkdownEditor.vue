@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { Bold, CodeXml, Ellipsis, Eye, GitFork, Heading2, Image, Link, Pencil } from '@lucide/vue';
 import { nextTick, ref } from 'vue';
+import { POST_BODY_LIMIT } from '../lib/types';
 
 const body = defineModel<string>({ required: true });
 const area = ref<HTMLTextAreaElement>();
 const preview = ref(false);
 const unavailable = ref(false);
 const expanded = ref(false);
-const limit = 120000;
 
 // Only the selected span is replaced; the placeholder remains selected for typing.
 type Format = { label: string; start: string; sample: string; end?: string; block?: boolean };
@@ -43,7 +43,7 @@ function insert(format: Format) {
   const after = !format.block || to === value.length || value.startsWith('\n\n', to) ? '' : value.startsWith('\n', to) ? '\n' : '\n\n';
   const prefix = before + format.start;
   const replacement = prefix + content + (format.end || '') + after;
-  if (value.length - selected.length + replacement.length > limit) return;
+  if (value.length - selected.length + replacement.length > POST_BODY_LIMIT) return;
   input.focus({ preventScroll: true });
   input.setRangeText(replacement, from, to, 'end');
   body.value = input.value;
@@ -95,7 +95,7 @@ function leaveTools(event: FocusEvent) {
       </button>
     </div>
     <textarea v-show="!preview" ref="area" v-model="body" placeholder="用 Markdown 写点什么…" aria-label="正文"
-      :maxlength="limit" @keydown.ctrl.b.prevent="insert(bold)" @keydown.meta.b.prevent="insert(bold)"
+      :maxlength="POST_BODY_LIMIT" @keydown.ctrl.b.prevent="insert(bold)" @keydown.meta.b.prevent="insert(bold)"
       @keydown.ctrl.k.prevent="insert(link)" @keydown.meta.k.prevent="insert(link)" @focus="expanded = false" />
     <template v-if="preview">
       <p v-if="!body.trim()" class="hint">写点内容再来预览吧</p>
