@@ -11,14 +11,14 @@ import EditorHeader from './EditorHeader.vue';
 const { kind } = defineProps<{ kind: FileKind }>();
 const gallery = kind === 'gallery';
 const { items, loading, error, reload, term, filter, reverse, matches, filtered,
-  editor, current, english, busy, problem, show, invalid, persist } =
+  editor, current, busy, problem, show, persist } =
   useEditableList<StoredFile, string, FileDetails>(kind, `admin/files?kind=${kind}`);
 const folders = computed(() => [...new Set(items.value.map(item => item.folder))]);
 const filters = computed(() => [{ label: '全部', value: null }, ...folders.value.map(value => ({ value, label: value || '根目录' }))]);
 const collator = new Intl.Collator('zh', { numeric: true });
 const sorted = computed(() => gallery ? items.value : items.value.toSorted((a, b) => collator.compare(a.name, b.name)));
 const rows = computed(() => filtered(item => (filter.value === null || item.folder === filter.value)
-  && matches(item.name, item.name_en, item.folder, item.folder_en), sorted.value));
+  && matches(item.name, item.folder), sorted.value));
 const lightbox = ref<HTMLDialogElement>(), picker = ref<HTMLInputElement>();
 const selected = ref<StoredFile | null>(null);
 const src = (id: string) => `/api/admin/files/${id}?preview=1`;
@@ -27,8 +27,8 @@ watch(rows, list => {
   selected.value = list.find(row => row.id === selected.value?.id) ?? (innerWidth > 800 ? list[0] ?? null : null);
 });
 function open(item?: StoredFile) {
-  const { id = '', name = '', name_en = '', folder = filter.value ?? (gallery ? '未分类' : ''), folder_en = '', published = false } = item ?? {};
-  return show({ id, name, name_en, folder, folder_en, published });
+  const { id = '', name = '', folder = filter.value ?? (gallery ? '未分类' : ''), published = false } = item ?? {};
+  return show({ id, name, folder, published });
 }
 function pick() {
   const file = picker.value?.files?.[0];
@@ -38,7 +38,8 @@ function save(remove = false) {
   const data = current.value;
   if (!data || busy.value || (remove && !confirm(`永久删除「${data.name}」及其原件？`))) return;
   if (!remove && (!data.name.trim() || (gallery && !data.folder.trim()))) {
-    return invalid(gallery ? '请填写标题和分类' : '请填写文件名');
+    problem.value = gallery ? '请填写标题和分类' : '请填写文件名';
+    return;
   }
   const { id, ...fields } = data;
   return persist(() => {
@@ -83,18 +84,14 @@ function save(remove = false) {
   </div>
   <dialog ref="editor" @close="current = null" @cancel="busy && $event.preventDefault()">
     <form v-if="current" class="editor file-form" @submit.prevent="save()">
-      <EditorHeader v-model="english" :busy="busy" :title="(current.id ? '编辑' : '上传') + (gallery ? '图片' : '文件')"
-        :english-title="(current.id ? 'Edit ' : 'Upload ') + (gallery ? 'image' : 'file')" @close="editor?.close()" />
+      <EditorHeader :busy="busy" :title="(current.id ? '编辑' : '上传') + (gallery ? '图片' : '文件')" @close="editor?.close()" />
       <input v-if="!current.id" ref="picker" aria-label="选择文件" type="file" :accept="gallery ? 'image/jpeg,image/png,image/webp,image/gif,image/avif' : undefined" required @change="pick">
-      <div class="copy" :key="String(english)" :lang="english ? 'en' : 'zh-CN'">
-        <label>{{ english ? (gallery ? 'Title' : 'File name') : (gallery ? '标题' : '文件名') }}
-          <input v-model="current[english ? 'name_en' : 'name']" :placeholder="english ? current.name : ''" :required="!english" maxlength="200">
-        </label>
-        <label>{{ english ? (gallery ? 'Collection' : 'Folder') : (gallery ? '分类' : '文件夹') }}
-          <input v-model="current[english ? 'folder_en' : 'folder']" :list="english ? undefined : 'folders'"
-            :placeholder="english ? current.folder || 'Home' : gallery ? '未分类' : '根目录'" :required="gallery && !english" maxlength="80">
-        </label>
-      </div>
+      <label>{{ gallery ? '标题' : '文件名' }}
+        <input v-model="current.name" required maxlength="200">
+      </label>
+      <label>{{ gallery ? '分类' : '文件夹' }}
+        <input v-model="current.folder" list="folders" :placeholder="gallery ? '未分类' : '根目录'" :required="gallery" maxlength="80">
+      </label>
       <datalist id="folders"><option v-for="folder in folders" :key="folder" :value="folder" /></datalist>
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       <footer>

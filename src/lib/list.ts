@@ -43,18 +43,12 @@ export function useEditableList<T, F extends string | boolean, Form>(section: Ex
   const filter = shallowRef<F | null>(null);
   const editor = ref<HTMLDialogElement>();
   const current = ref(null) as Ref<Form | null>;
-  const english = ref(false);
   const busy = ref(false), problem = ref('');
   async function show(form: Form) {
     current.value = form;
-    english.value = false;
     problem.value = '';
     await nextTick();
     editor.value?.showModal();
-  }
-  function invalid(message: string, inEnglish = false) {
-    english.value = inEnglish;
-    problem.value = message;
   }
   async function persist(action: () => Promise<void>) {
     if (busy.value) return;
@@ -70,5 +64,5 @@ export function useEditableList<T, F extends string | boolean, Form>(section: Ex
     } catch (err) { problem.value = errorMessage(err); }
     finally { busy.value = false; }
   }
-  return { ...list, filter, editor, current, english, busy, problem, show, invalid, persist };
+  return { ...list, filter, editor, current, busy, problem, show, persist };
 }

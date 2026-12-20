@@ -26,7 +26,6 @@
 }
 * { box-sizing: border-box }
 body { font-size-adjust: .66 }
-:lang(en) { font-size-adjust: .73 }
 body, h1, h2, h3, p, dl, dd { margin: 0 }
 button, input, textarea { color: inherit; background: transparent; padding: 0; border: 0; font: inherit; font-size-adjust: inherit }
 a, button, [role="button"] { -webkit-tap-highlight-color: transparent }
@@ -129,16 +128,14 @@ dialog > img { max-width: 92vw; max-height: 90svh; cursor: zoom-out }
 .editor .headline { width: 100%; font-size: 22px; margin: 24px 0 12px; color: var(--ink) }
 .editor textarea { display: block; width: 100%; height: min(330px,37svh); resize: vertical; line-height: 1.9; color: var(--prose) }
 .editor :is(.headline, textarea) { border-radius: var(--radius); outline-offset: 6px }
-.editor header { margin: -6px 0 20px }
-.editor header .actions { gap: 2px; margin-right: -10px }
-.editor .language-trigger svg { width: 20px; height: 20px }
+.editor header { margin: -6px -10px 20px 0 }
 .properties { display: grid; gap: 14px; grid-template-columns: 178px 2fr 1fr }
 form label:not(.check) { display: grid; min-width: 0; font-size: 14px; color: var(--quiet); gap: 8px }
 form label input:not([type=checkbox]), input[type=file] { width: 100%; min-width: 0; min-height: 44px; font-size: 15px; background: var(--surface); border-radius: var(--radius); padding: 8px 14px; color: var(--text) }
 input[type=file] { padding: 5px; font-size: 14px; color: var(--quiet) }
 input::file-selector-button { font: inherit; color: var(--text); border: 0; border-radius: calc(var(--radius) - 5px); background: var(--selection); padding: 6px 12px; margin-right: 10px; cursor: pointer }
 .file-form { width: min(460px,92vw) }
-.file-form .copy label { margin-top: 16px }
+.file-form > label { margin-top: 16px }
 footer { margin-top: 22px }
 footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; cursor: pointer; min-height: 44px; white-space: nowrap }
 .check input { appearance: none; margin: 0; width: 36px; height: 22px; padding: 3px; border-radius: 11px; background: #b4b4b4; cursor: pointer; transition: background-color .2s }

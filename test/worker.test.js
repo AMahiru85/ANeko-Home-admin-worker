@@ -372,9 +372,8 @@ test('JSON size limit does not apply to streamed file uploads', async () => {
   assert.equal((await admin(`admin/files/${id}`, 'DELETE')).status, 404);
 });
 
-test('bilingual blog: draft, publish, withdraw and delete', async () => {
-  const post = { slug: 'paper', title: '纸', body: '第一段\n\n第二段', category: '随笔', date: '2026-12-12',
-    published: false, title_en: 'Paper', body_en: 'One.\n\nTwo.', category_en: 'Notes' };
+test('blog: draft, publish, withdraw and delete', async () => {
+  const post = { slug: 'paper', title: '纸', body: '第一段\n\n第二段', category: '随笔', date: '2026-12-12', published: false };
   const { id } = await (await admin('admin/posts', 'POST', post)).json();
   const path = `admin/posts/${id}`;
   assert.deepEqual(await (await admin(path)).json(), { ...post, id });
@@ -382,37 +381,46 @@ test('bilingual blog: draft, publish, withdraw and delete', async () => {
   assert.deepEqual(await (await call('posts')).json(), []);
   assert.equal((await call('posts/paper')).status, 404);
   assert.equal((await admin(path, 'PUT', { ...post, published: true })).status, 200);
-  assert.deepEqual(await (await call('posts?lang=en')).json(), [{ slug: 'paper', title: 'Paper', date: post.date, category: 'Notes', minutes: 1 }]);
-  assert.deepEqual((await (await call('posts/paper?lang=en')).json()).paragraphs, ['One.', 'Two.']);
-  assert.deepEqual((await (await call('posts/paper?lang=zh-CN')).json()).paragraphs, ['第一段', '第二段']);
+  assert.deepEqual(await (await call('posts')).json(), [{ slug: 'paper', title: '纸', date: post.date, category: '随笔', minutes: 1 }]);
+  assert.deepEqual((await (await call('posts/paper')).json()).paragraphs, ['第一段', '第二段']);
   assert.equal((await admin(path, 'PUT', post)).status, 200);
   assert.equal((await call('posts/paper')).status, 404);
   assert.equal((await admin(path, 'DELETE')).status, 204);
   assert.equal((await admin(path)).status, 404);
 });
 
-test('post list and detail fall back to the same language', async () => {
+test('editing a post uses one set of fields and leaves legacy values untouched', async () => {
   const post = { slug: 'sky', date: '2026-12-12', title: '天', category: '随笔', body: '云', published: true };
-  assert.equal((await admin('admin/posts', 'POST', { ...post, title_en: 'Sky' })).status, 400);
   const { id } = await (await admin('admin/posts', 'POST', post)).json();
+  await env.DB.prepare("UPDATE posts SET title_en='Sky', body_en='Cloud' WHERE id=?").bind(id).run();
+  const path = `admin/posts/${id}`;
+  assert.equal((await admin(path, 'PUT', { ...post, body: '彩云', title_en: 'Ignored' })).status, 200);
+  assert.deepEqual(await (await admin(path)).json(), { ...post, id, body: '彩云' });
+  assert.deepEqual(await env.DB.prepare('SELECT title_en, body_en FROM posts WHERE id=?').bind(id).first(),
+    { title_en: 'Sky', body_en: 'Cloud' });
   const summary = { slug: post.slug, date: post.date, title: post.title, category: post.category, minutes: 1 };
   assert.deepEqual(await (await call('posts?lang=en')).json(), [summary]);
-  assert.deepEqual(await (await call('posts/sky?lang=en')).json(), { ...summary, paragraphs: ['云'] });
-  await admin(`admin/posts/${id}`, 'DELETE');
+  assert.deepEqual(await (await call('posts/sky?lang=en')).json(), { ...summary, paragraphs: ['彩云'] });
+  await admin(path, 'DELETE');
 });
 
 test('image bytes determine dimensions; private photos cannot be read via public URLs', async () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/2xoAAAAASUVORK5CYII=', 'base64');
-  const data = { name: '像素', kind: 'gallery', folder: '小图', name_en: 'Pixel', folder_en: 'Tiny' };
+  const data = { name: '像素', kind: 'gallery', folder: '小图' };
   assert.equal((await upload(data, Buffer.from('plain text'))).status, 415);
   assert.equal((await proxy.env.BUCKET.list({ prefix: 'files/' })).objects.length, 0);
   const { id } = await (await upload(data, png)).json();
   const path = `admin/files/${id}`;
+  await env.DB.prepare("UPDATE files SET name_en='Pixel', folder_en='Tiny' WHERE id=?").bind(id).run();
   assert.equal((await call(`files/${id}?preview=1`)).status, 404);
   assert.equal((await admin(path + '?preview=1')).headers.get('Content-Type'), 'image/png');
   assert.equal((await admin(path, 'PUT', { ...data, published: true })).status, 204);
   const [item] = await (await call('gallery?lang=en')).json();
-  assert.deepEqual(item, { title: 'Pixel', collection: 'Tiny', src: `${origin}/api/files/${id}?preview=1`, width: 1, height: 1 });
+  assert.deepEqual(item, { title: data.name, collection: data.folder, src: `${origin}/api/files/${id}?preview=1`, width: 1, height: 1 });
+  assert.deepEqual(await (await admin('admin/files?kind=gallery')).json(),
+    [{ id, name: data.name, folder: data.folder, published: true, bytes: png.length, width: 1, height: 1 }]);
+  assert.deepEqual(await env.DB.prepare('SELECT name_en, folder_en FROM files WHERE id=?').bind(id).first(),
+    { name_en: 'Pixel', folder_en: 'Tiny' });
   assert.deepEqual(Buffer.from(await (await call(item.src)).arrayBuffer()), png);
   await admin(path, 'PUT', data);
   assert.equal((await call(item.src)).status, 404);
@@ -426,10 +434,10 @@ test('drive names, root folders and attachment downloads', async () => {
   const { id } = await (await upload(data, content)).json();
   const drive = await (await call('drive')).json();
   assert.equal(drive.folders[0].name, data.folder);
-  const english = await (await call('drive?lang=en')).json();
-  assert.equal(english.folders[0].name, data.folder);
-  assert.equal(english.folders[0].files[0].name, data.name);
+  assert.deepEqual(await (await call('drive?lang=en')).json(), drive);
   const [file] = drive.folders[0].files;
+  assert.equal(file.name, data.name);
+  assert.equal(file.url, `${origin}/api/files/${id}`);
   assert.equal(file.bytes, content.length);
   assert.equal(file.preview, undefined);
   const download = await call(file.url);

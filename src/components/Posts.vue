@@ -9,12 +9,12 @@ import ListStatus from './ListStatus.vue';
 import EditorHeader from './EditorHeader.vue';
 
 const { loading, error, reload, term, filter, reverse, matches, filtered,
-  editor, current: post, english, busy, problem, show, invalid, persist } =
+  editor, current: post, busy, problem, show, persist } =
   useEditableList<PostSummary, boolean, Post>('blog', 'admin/posts');
 const filters = [{ label: '全部', value: null }, { label: '已发布', value: true }, { label: '草稿', value: false }];
 const years = computed(() => {
   const rows = filtered(p => (filter.value === null || p.published === filter.value)
-    && matches(p.title, p.title_en, p.slug, p.category));
+    && matches(p.title, p.slug, p.category));
   return Map.groupBy(rows, row => row.date.slice(0, 4));
 });
 
@@ -26,8 +26,7 @@ async function edit(id?: string) {
   busy.value = true;
   try {
     const data = id ? await get<Post>(`admin/posts/${id}`, details.signal) : {
-      id: '', slug: '', date: new Date().toLocaleDateString('sv-SE'), title: '', category: '随笔', body: '',
-      title_en: '', category_en: '', body_en: '', published: false,
+      id: '', slug: '', date: new Date().toLocaleDateString('sv-SE'), title: '', category: '随笔', body: '', published: false,
     };
     original = JSON.stringify(data);
     await show(data);
@@ -41,10 +40,8 @@ function save(remove = false) {
   const p = post.value;
   if (!p || busy.value || (remove && !confirm(`永久删除「${p.title}」？`))) return;
   if (!remove && (!p.title.trim() || !p.category.trim() || (p.published && !p.body.trim()))) {
-    return invalid('请填写标题和分类，发布时还需要正文');
-  }
-  if (!remove && p.published && !!p.title_en.trim() !== !!p.body_en.trim()) {
-    return invalid('请补全英文标题和正文，或将两者留空', true);
+    problem.value = '请填写标题和分类，发布时还需要正文';
+    return;
   }
   const { id, ...fields } = p;
   const path = id ? `admin/posts/${id}` : 'admin/posts';
@@ -71,21 +68,14 @@ function save(remove = false) {
   </section>
   <dialog ref="editor" @cancel.prevent="close" @close="post = null" aria-label="编辑文章">
     <form class="editor" v-if="post" @submit.prevent="save()">
-      <EditorHeader v-model="english" :busy="busy" :title="post.id ? '编辑文章' : '写文章'"
-        :english-title="post.id ? 'Edit post' : 'New post'" @close="close" />
+      <EditorHeader :busy="busy" :title="post.id ? '编辑文章' : '写文章'" @close="close" />
       <div class="properties">
         <label>日期<input type="date" v-model="post.date" required></label>
         <label>短地址<input v-model.trim="post.slug" placeholder="自动生成" :required="!!post.id" maxlength="100"></label>
-        <label class="copy" :key="String(english)">{{ english ? 'Category' : '分类' }}
-          <input v-model="post[english ? 'category_en' : 'category']" :placeholder="english ? post.category : ''" maxlength="48" :required="!english">
-        </label>
+        <label>分类<input v-model="post.category" maxlength="48" required></label>
       </div>
-      <div class="copy" :key="String(english)" :lang="english ? 'en' : 'zh-CN'">
-        <input class="headline" v-model="post[english ? 'title_en' : 'title']" :placeholder="english ? post.title || 'Title' : '文章标题'"
-          :aria-label="english ? '英文标题' : '文章标题'" maxlength="180" :required="!english">
-        <textarea v-model="post[english ? 'body_en' : 'body']" :placeholder="english ? 'Write here…' : '写点什么…'"
-          :aria-label="english ? '英文正文' : '正文'" maxlength="120000" />
-      </div>
+      <input class="headline" v-model="post.title" placeholder="文章标题" aria-label="文章标题" maxlength="180" required>
+      <textarea v-model="post.body" placeholder="写点什么…" aria-label="正文" maxlength="120000" />
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       <footer>
         <button type="button" class="danger" v-if="post.id" title="删除文章" aria-label="删除文章" :disabled="busy" @click="save(true)"><Trash2 /></button>
