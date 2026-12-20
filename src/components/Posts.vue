@@ -22,39 +22,53 @@ const years = computed(() => {
 
 const details = new AbortController();
 onScopeDispose(() => details.abort());
+const editorTitle = computed(() => post.value?.id ? '编辑文章' : '写文章');
 const picker = ref<HTMLInputElement>();
 const uploadError = ref('');
+const importVersion = ref(0);
 const dragging = ref(false);
 let original: string;
-async function edit(source?: string | File) {
+const unchanged = () => original === JSON.stringify(post.value);
+
+async function edit(id?: string) {
   if (busy.value || post.value) return;
   uploadError.value = '';
+  dragging.value = false;
   busy.value = true;
-  const importing = source instanceof File;
   try {
-    const data = importing ? await importMarkdown(source)
-      : source ? await get<Post>(`admin/posts/${source}`, details.signal) : newPost();
+    const data = id ? await get<Post>(`admin/posts/${id}`, details.signal) : newPost();
     if (details.signal.aborted) return;
-    original = importing ? '' : JSON.stringify(data);
+    original = JSON.stringify(data);
     await show(data);
   } catch (err) {
-    if (!details.signal.aborted) {
-      if (importing) uploadError.value = errorMessage(err);
-      else error.value = errorMessage(err);
-    }
+    if (!details.signal.aborted) error.value = errorMessage(err);
   } finally { busy.value = false; }
 }
-function pick() {
+async function upload(files?: FileList | null) {
+  if (!files?.length || busy.value || !post.value || post.value.id) return;
+  if (files.length !== 1) {
+    uploadError.value = '一次只能上传一篇 Markdown 文章';
+    return;
+  }
+  const file = files[0];
   const input = picker.value;
-  const file = input?.files?.[0];
-  if (!input || !file) return;
-  input.value = '';
-  void edit(file);
+  if (input) input.value = '';
+  busy.value = true;
+  uploadError.value = '';
+  try {
+    const data = await importMarkdown(file);
+    if (details.signal.aborted || (!unchanged() && !confirm('导入将替换当前文章的标题、正文和其他设置，继续吗？'))) return;
+    post.value = data;
+    problem.value = '';
+    importVersion.value++;
+  } catch (err) {
+    uploadError.value = errorMessage(err);
+  } finally { busy.value = false; }
 }
 function dragOver(event: DragEvent) {
   if (!event.dataTransfer?.types.includes('Files')) return;
   event.preventDefault();
-  dragging.value = !busy.value && !post.value;
+  dragging.value = !busy.value && !post.value?.id;
   event.dataTransfer.dropEffect = dragging.value ? 'copy' : 'none';
 }
 function dragLeave(event: DragEvent) {
@@ -64,11 +78,11 @@ function drop(event: DragEvent) {
   dragging.value = false;
   const files = event.dataTransfer?.files;
   if (!files?.length) return;
-  if (files.length !== 1) uploadError.value = '一次只能上传一篇 Markdown 文章';
-  else void edit(files[0]);
+  event.preventDefault();
+  void upload(files);
 }
 function close() {
-  if (!busy.value && (original === JSON.stringify(post.value) || confirm('放弃未保存的修改？'))) editor.value?.close();
+  if (!busy.value && (unchanged() || confirm('放弃未保存的修改？'))) editor.value?.close();
 }
 function save(remove = false) {
   const p = post.value;
@@ -86,59 +100,60 @@ function save(remove = false) {
 </script>
 
 <template>
-  <div class="post-list" @dragover="dragOver" @dragleave="dragLeave" @drop.prevent="drop">
-    <Toolbar title="博客" search="搜索文章" sort="日期" :filters="filters" v-model:term="term" v-model:filter="filter" v-model:reverse="reverse">
-      <input type="file" hidden ref="picker" accept=".md,.markdown,text/markdown" @change="pick">
-      <button class="primary upload" :disabled="busy" title="上传 Markdown" aria-label="上传 Markdown" @click="picker?.click()">
-        <FileUp /><span>上传<span> Markdown</span></span>
+  <Toolbar title="博客" search="搜索文章" sort="日期" :filters="filters" v-model:term="term" v-model:filter="filter" v-model:reverse="reverse">
+    <button class="primary" :disabled="busy" @click="edit()"><Plus />写文章</button>
+  </Toolbar>
+  <ListStatus :loading="loading" :error="error" :empty="!years.size" @retry="reload" />
+  <section class="year" v-for="[year, entries] in years" :key="`${year}-${filter}-${reverse}`">
+    <h2>{{ year }}</h2>
+    <div>
+      <button class="line" v-for="entry in entries" :key="entry.id" @click="edit(entry.id)">
+        <span>{{ entry.title }}</span>
+        <span class="state" :class="{ draft: !entry.published }">{{ entry.published ? '已发布' : '草稿' }}</span>
+        <time :datetime="entry.date">{{ entry.date.slice(5).replace('-', ' / ') }}</time><ChevronRight />
       </button>
-      <button class="primary" :disabled="busy" @click="edit()"><Plus />写文章</button>
-    </Toolbar>
-    <p v-if="uploadError" class="error" role="alert">{{ uploadError }}</p>
-    <ListStatus :loading="loading" :error="error" :empty="!years.size && !uploadError" @retry="reload" />
-    <section class="year" v-for="[year, entries] in years" :key="`${year}-${filter}-${reverse}`">
-      <h2>{{ year }}</h2>
-      <div>
-        <button class="line" v-for="entry in entries" :key="entry.id" @click="edit(entry.id)">
-          <span>{{ entry.title }}</span>
-          <span class="state" :class="{ draft: !entry.published }">{{ entry.published ? '已发布' : '草稿' }}</span>
-          <time :datetime="entry.date">{{ entry.date.slice(5).replace('-', ' / ') }}</time><ChevronRight />
-        </button>
-      </div>
-    </section>
-    <div v-if="dragging" class="drop-hint"><FileUp />松开以导入 Markdown</div>
-  </div>
-  <dialog ref="editor" @cancel.prevent="close" @close="post = null" aria-label="编辑文章">
-    <form class="editor" v-if="post" @submit.prevent="save()">
-      <EditorHeader :busy="busy" :title="post.id ? '编辑文章' : '写文章'" @close="close" />
+    </div>
+  </section>
+  <dialog ref="editor" @cancel.prevent="close" @close="post = null" :aria-label="editorTitle">
+    <form class="editor" v-if="post" @submit.prevent="save()" @dragover="dragOver" @dragleave="dragLeave" @drop="drop">
+      <EditorHeader :busy="busy" :title="editorTitle" @close="close">
+        <template v-if="!post.id">
+          <input type="file" hidden ref="picker" accept=".md,.markdown,text/markdown" @change="upload(picker?.files)">
+          <button type="button" class="primary upload" :disabled="busy" aria-label="上传 Markdown" @click="picker?.click()">
+            <FileUp />上传<span>Markdown</span>
+          </button>
+        </template>
+      </EditorHeader>
+      <p v-if="uploadError" class="error upload-error" role="alert">{{ uploadError }}</p>
       <div class="properties">
         <label>日期<input type="date" v-model="post.date" required></label>
         <label>短地址<input v-model.trim="post.slug" placeholder="自动生成" :required="!!post.id" maxlength="100"></label>
         <label>分类<input v-model="post.category" maxlength="48" required></label>
       </div>
       <input class="headline" v-model="post.title" placeholder="文章标题" aria-label="文章标题" maxlength="180" required>
-      <MarkdownEditor v-model="post.body" />
+      <MarkdownEditor :key="importVersion" v-model="post.body" />
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       <footer>
         <button type="button" class="danger" v-if="post.id" title="删除文章" aria-label="删除文章" :disabled="busy" @click="save(true)"><Trash2 /></button>
         <label class="check"><input type="checkbox" v-model="post.published">发布</label>
         <button class="primary" :disabled="busy"><Save />{{ post.published ? '保存并发布' : '保存草稿' }}</button>
       </footer>
+      <div v-if="dragging" class="drop-hint"><FileUp />松开以导入 Markdown</div>
     </form>
   </dialog>
 </template>
 
 <style scoped>
-.post-list { position: relative; min-height: 50svh; }
+.editor { position: relative; }
+.editor .upload {
+  margin-left: auto; width: auto; min-height: 40px; padding: 0 12px; gap: 6px;
+  border-radius: var(--radius); font-size: 14px;
+}
+.upload-error { margin: 0 0 14px; }
 .drop-hint {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
   pointer-events: none; background: rgb(246 246 246 / .93); color: var(--prose);
   border: 1px dashed var(--quiet); border-radius: var(--dialog-radius);
 }
-@media (max-width: 540px) { .upload span span { display: none; } }
-@media (max-width: 380px) {
-  .upload { width: 40px; padding: 0; flex: none; }
-  .upload span { display: none; }
-}
-@media (max-width: 350px) { .post-list :deep(.search svg) { display: none; } }
+@media (max-width: 380px) { .upload span { display: none; } }
 </style>
