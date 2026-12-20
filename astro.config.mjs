@@ -9,7 +9,7 @@ export default defineConfig({
   devToolbar: { enabled: false },
   security: {
     csp: {
-      directives: ["default-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'self'", 'frame-src https://challenges.cloudflare.com'],
+      directives: ["default-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'self'", "frame-src 'self' https://challenges.cloudflare.com"],
       scriptDirective: { resources: ["'self'", 'https://challenges.cloudflare.com'] },
     },
   },

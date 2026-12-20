@@ -126,7 +126,6 @@ dialog::backdrop { background: rgb(41 41 41 / .22); backdrop-filter: blur(4px) }
 dialog > img { max-width: 92vw; max-height: 90svh; cursor: zoom-out }
 .editor { width: min(720px,92vw); padding: 30px 36px }
 .editor .headline { width: 100%; font-size: 22px; margin: 24px 0 12px; color: var(--ink) }
-.editor textarea { display: block; width: 100%; height: min(330px,37svh); resize: vertical; line-height: 1.9; color: var(--prose) }
 .editor :is(.headline, textarea) { border-radius: var(--radius); outline-offset: 6px }
 .editor header { margin: -6px -10px 20px 0 }
 .properties { display: grid; gap: 14px; grid-template-columns: 178px 2fr 1fr }

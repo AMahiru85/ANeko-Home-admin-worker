@@ -15,6 +15,8 @@ export async function article(c: ApiContext) {
   const row = await c.get('db').prepare(`SELECT ${publicFields}, body FROM posts WHERE slug = ? AND published = 1`)
     .bind(c.req.param('slug')).first<Listing & { body: string }>();
   check(row, 404, '文章不存在');
+  // Keep older blog clients working while the two Workers roll out independently.
+  if (c.req.query('format') === 'markdown') return c.json(row);
   const { body, ...summary } = row;
   return c.json({ ...summary, paragraphs: body.split(/\r?\n\s*\r?\n/).filter(Boolean) });
 }
@@ -39,7 +41,9 @@ export async function savePost(c: ApiContext) {
   const date = text(p.date, 10);
   check(/^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date), 400, '日期无效');
   const published = flag(p.published);
-  const body = text(p.body, 120000, !published);
+  // Indentation and trailing spaces are significant in Markdown.
+  const body = p.body;
+  check(typeof body === 'string' && body.length <= 120000 && (!published || body.trim()));
   const fields = [slug, date, published, text(p.title, 180), text(p.category, 48), body, Math.max(1, Math.ceil(body.length / 400))];
   // Existing D1 tables require minutes_en on insert but have no default for it.
   const sql = id

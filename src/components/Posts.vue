@@ -7,6 +7,7 @@ import type { Post, PostSummary } from '../lib/types';
 import Toolbar from './Toolbar.vue';
 import ListStatus from './ListStatus.vue';
 import EditorHeader from './EditorHeader.vue';
+import MarkdownEditor from './MarkdownEditor.vue';
 
 const { loading, error, reload, term, filter, reverse, matches, filtered,
   editor, current: post, busy, problem, show, persist } =
@@ -75,7 +76,7 @@ function save(remove = false) {
         <label>分类<input v-model="post.category" maxlength="48" required></label>
       </div>
       <input class="headline" v-model="post.title" placeholder="文章标题" aria-label="文章标题" maxlength="180" required>
-      <textarea v-model="post.body" placeholder="写点什么…" aria-label="正文" maxlength="120000" />
+      <MarkdownEditor v-model="post.body" />
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       <footer>
         <button type="button" class="danger" v-if="post.id" title="删除文章" aria-label="删除文章" :disabled="busy" @click="save(true)"><Trash2 /></button>

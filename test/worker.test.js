@@ -389,6 +389,23 @@ test('blog: draft, publish, withdraw and delete', async () => {
   assert.equal((await admin(path)).status, 404);
 });
 
+test('blog: Markdown preserves indentation, empty lines and hard breaks without exposing drafts', async () => {
+  const body = '    indented\n\n```js\nlet n = 1;\n\n\nn++;\n```\n\n::github{repo="saicaca/fuwari"}\n\nend  \n';
+  const post = { slug: 'markdown', title: 'Markdown', body, date: '2026-12-12', category: '随笔', published: false };
+  const { id } = await (await admin('admin/posts', 'POST', post)).json();
+  const path = `admin/posts/${id}`;
+  const article = 'posts/markdown?lang=zh-CN&format=markdown';
+  assert.equal((await call(article)).status, 404);
+  assert.equal((await (await admin(path)).json()).body, body);
+  for (const invalid of ['  \n', 'x'.repeat(120001), 123]) {
+    assert.equal((await admin(path, 'PUT', { ...post, body: invalid, published: true })).status, 400);
+  }
+  assert.equal((await admin(path, 'PUT', { ...post, published: true })).status, 200);
+  const { published, ...content } = post;
+  assert.deepEqual(await (await call(article)).json(), { ...content, minutes: 1 });
+  assert.equal((await admin(path, 'DELETE')).status, 204);
+});
+
 test('editing a post uses one set of fields and leaves legacy values untouched', async () => {
   const post = { slug: 'sky', date: '2026-12-12', title: '天', category: '随笔', body: '云', published: true };
   const { id } = await (await admin('admin/posts', 'POST', post)).json();
