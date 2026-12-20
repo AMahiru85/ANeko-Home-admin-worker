@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { CloudUpload, Download, File, LockKeyhole, Save, Trash2, X } from '@lucide/vue';
+import { Check, CloudUpload, Download, File, ListChecks, LockKeyhole, Save, Trash2, X } from '@lucide/vue';
 import { write } from '../lib/api';
+import { preview, saveFile } from '../lib/files';
 import { useEditableList } from '../lib/list';
 import type { FileDetails, FileKind, StoredFile } from '../lib/types';
 import Toolbar from './Toolbar.vue';
 import ListStatus from './ListStatus.vue';
 import EditorHeader from './EditorHeader.vue';
+import PhotoBatch from './PhotoBatch.vue';
 
 const { kind } = defineProps<{ kind: FileKind }>();
 const gallery = kind === 'gallery';
@@ -21,55 +23,81 @@ const rows = computed(() => filtered(item => (filter.value === null || item.fold
   && matches(item.name, item.folder), sorted.value));
 const lightbox = ref<HTMLDialogElement>(), picker = ref<HTMLInputElement>();
 const selected = ref<StoredFile | null>(null);
-const src = (id: string) => `/api/admin/files/${id}?preview=1`;
+const checked = ref<Set<string> | null>(null);
+const batch = ref<StoredFile[] | null>(null);
+const allChecked = computed(() => rows.value.length > 0 && rows.value.every(row => checked.value?.has(row.id)));
 const bytes = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : `${Math.ceil(n / 1024)} KiB`;
 watch(rows, list => {
   selected.value = list.find(row => row.id === selected.value?.id) ?? (innerWidth > 800 ? list[0] ?? null : null);
 });
+function select(item: StoredFile) {
+  const ids = checked.value;
+  if (!ids) selected.value = item;
+  else if (!ids.delete(item.id)) ids.add(item.id);
+}
+function toggleAll() {
+  const ids = checked.value;
+  if (!ids) return;
+  const remove = allChecked.value;
+  for (const { id } of rows.value) {
+    if (remove) ids.delete(id);
+    else ids.add(id);
+  }
+}
 function open(item?: StoredFile) {
-  const { id = '', name = '', folder = filter.value ?? (gallery ? '未分类' : ''), published = false } = item ?? {};
+  if (gallery && !item) {
+    const ids = checked.value;
+    batch.value = ids ? items.value.filter(row => ids.has(row.id)) : [];
+    return;
+  }
+  const { id = '', name = '', folder = filter.value ?? '', published = false } = item ?? {};
   return show({ id, name, folder, published });
+}
+function closeBatch(changed: boolean) {
+  batch.value = null;
+  if (!changed) return;
+  checked.value = null;
+  filter.value = null;
+  term.value = '';
+  void reload();
 }
 function pick() {
   const file = picker.value?.files?.[0];
-  if (file && current.value) current.value.name = gallery ? file.name.replace(/\.[^.]+$/, '') : file.name;
+  if (file && current.value) current.value.name = file.name;
 }
 function save(remove = false) {
   const data = current.value;
   if (!data || busy.value || (remove && !confirm(`永久删除「${data.name}」及其原件？`))) return;
-  if (!remove && (!data.name.trim() || (gallery && !data.folder.trim()))) {
-    problem.value = gallery ? '请填写标题和分类' : '请填写文件名';
-    return;
-  }
-  const { id, ...fields } = data;
-  return persist(() => {
-    if (remove) return write(`admin/files/${id}`, 'DELETE');
-    if (id) return write(`admin/files/${id}`, 'PUT', fields);
-    const file = picker.value?.files?.[0];
-    if (!file?.size) throw new Error('请选择非空文件');
-    if (file.size > 96 * 1024 * 1024) throw new Error('单个文件不能超过 96 MiB');
-    return write('admin/files', 'POST', { kind, ...fields }, file);
-  });
+  return persist(() => remove ? write(`admin/files/${data.id}`, 'DELETE') : saveFile(kind, data, picker.value?.files?.[0]));
 }
 </script>
 
 <template>
   <Toolbar :title="gallery ? '相册' : '云盘'" :search="gallery ? '搜索图片' : '搜索文件'" :sort="gallery ? '' : '文件名'"
     :filters="filters" v-model:term="term" v-model:filter="filter" v-model:reverse="reverse">
-    <button class="primary" @click="open()"><CloudUpload />上传</button>
+    <button v-if="gallery && items.length" class="primary multi" :aria-label="checked ? '取消' : '批量编辑'" @click="checked = checked ? null : new Set()">
+      <X v-if="checked" /><ListChecks v-else /><span>{{ checked ? '取消' : '批量编辑' }}</span>
+    </button>
+    <button v-if="!checked" class="primary" @click="open()"><CloudUpload />上传</button>
   </Toolbar>
+  <div v-if="checked" class="selection">
+    <button :disabled="!rows.length" @click="toggleAll">{{ allChecked ? '取消全选' : '全选当前' }}</button>
+    <small>已选 {{ checked.size }} 张</small>
+    <button class="primary" :disabled="!checked.size" @click="open()">编辑所选</button>
+  </div>
   <ListStatus :loading="loading" :error="error" :empty="!rows.length" @retry="reload" />
-  <div class="inspector" :class="{ selected }">
-    <TransitionGroup tag="div" class="items" :class="{ gallery }" name="item">
-      <button v-for="item in rows" :key="item.id" :aria-pressed="selected?.id === item.id" @click="selected = item">
-        <img v-if="item.width" loading="lazy" :src="src(item.id)" alt=""><File v-else />
+  <div class="inspector" :class="{ selected: selected && !checked }">
+    <TransitionGroup tag="div" class="items" :class="{ gallery }" name="item" :css="!checked">
+      <button v-for="item in rows" :key="item.id" :aria-pressed="checked ? checked.has(item.id) : selected?.id === item.id" @click="select(item)">
+        <img v-if="item.width" loading="lazy" :src="preview(item.id)" alt=""><File v-else />
+        <i v-if="checked" class="mark" aria-hidden="true"><Check v-if="checked.has(item.id)" /></i>
         <span><LockKeyhole v-if="!item.published" aria-label="私密" />{{ item.name }}</span>
         <small v-if="!gallery">{{ bytes(item.bytes) }}</small>
       </button>
     </TransitionGroup>
-    <aside v-if="selected" :key="selected.id">
+    <aside v-if="selected && !checked" :key="selected.id">
       <h2>{{ gallery ? '图片详情' : '文件详情' }}<button title="收起详情" aria-label="收起详情" @click="selected = null"><X /></button></h2>
-      <button v-if="selected.width" class="enlarge" title="放大" @click="lightbox?.showModal()"><img :src="src(selected.id)" :alt="selected.name"></button>
+      <button v-if="selected.width" class="enlarge" title="放大" @click="lightbox?.showModal()"><img :src="preview(selected.id)" :alt="selected.name"></button>
       <h3>{{ selected.name }}</h3>
       <dl>
         <dt>{{ gallery ? '分类' : '文件夹' }}</dt><dd>{{ selected.folder || '根目录' }}</dd>
@@ -79,13 +107,14 @@ function save(remove = false) {
       </dl>
       <footer><a :href="`/api/admin/files/${selected.id}`" title="下载原件" aria-label="下载原件"><Download /></a>
         <button class="primary" @click="open(selected)">编辑</button></footer>
-      <dialog v-if="selected.width" ref="lightbox" @click="lightbox?.close()"><img loading="lazy" :src="src(selected.id)" :alt="selected.name"></dialog>
+      <dialog v-if="selected.width" ref="lightbox" @click="lightbox?.close()"><img loading="lazy" :src="preview(selected.id)" :alt="selected.name"></dialog>
     </aside>
   </div>
+  <PhotoBatch v-if="batch" :items="batch" :folders="folders" :folder="filter ?? '未分类'" @close="closeBatch" />
   <dialog ref="editor" @close="current = null" @cancel="busy && $event.preventDefault()">
     <form v-if="current" class="editor file-form" @submit.prevent="save()">
       <EditorHeader :busy="busy" :title="(current.id ? '编辑' : '上传') + (gallery ? '图片' : '文件')" @close="editor?.close()" />
-      <input v-if="!current.id" ref="picker" aria-label="选择文件" type="file" :accept="gallery ? 'image/jpeg,image/png,image/webp,image/gif,image/avif' : undefined" required @change="pick">
+      <input v-if="!current.id" ref="picker" aria-label="选择文件" type="file" required @change="pick">
       <label>{{ gallery ? '标题' : '文件名' }}
         <input v-model="current.name" required maxlength="200">
       </label>
@@ -102,3 +131,18 @@ function save(remove = false) {
     </form>
   </dialog>
 </template>
+
+<style scoped>
+.selection { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; font-size: 14px; }
+.selection .primary { margin-left: auto; }
+.gallery button { position: relative; }
+.gallery .mark {
+  position: absolute; top: 14px; right: 14px; display: grid; place-items: center;
+  width: 23px; height: 23px; border-radius: 50%; border: 2px solid white; background: rgb(41 41 41 / .2);
+}
+[aria-pressed=true] .mark { background: var(--text); color: white; }
+@media (prefers-reduced-motion: no-preference) { .selection, .mark { animation: rise .2s var(--ease); } }
+@media (380px < width <= 480px) { .multi :deep(svg) { display: none; } }
+@media (max-width: 380px) { .multi span { display: none; } }
+@media (max-width: 360px) { .multi + button :deep(svg) { display: none; } }
+</style>
