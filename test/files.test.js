@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { saveFile, savePhotos } from '../src/lib/files.ts';
+import { deletePhotos, saveFile, savePhotos } from '../src/lib/files.ts';
 
 const photo = (name, published = false) => ({
   id: '', name, published, folder: '旅行', preview: 'blob:preview', file: new File([name], `${name}.jpg`),
@@ -51,4 +51,30 @@ test('editing photos sends only their individual fields and isolates invalid row
   ]);
   assert.throws(() => saveFile('gallery', photo('空'), new File([], 'empty.jpg')), /非空/);
   assert.throws(() => saveFile('gallery', photo('大'), { size: 96 * 1024 * 1024 + 1 }), /96 MiB/);
+});
+
+test('deleting selected photos limits concurrent requests and retries only the failed originals', async t => {
+  const photos = Array.from({ length: 8 }, (_, i) => ({ ...photo('同名'), id: String(i) }));
+  const calls = [];
+  let active = 0, peak = 0, processed = 0, fail = true;
+  t.mock.method(globalThis, 'fetch', async (path, { method, body }) => {
+    calls.push({ path, method, body });
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    if (fail && path.endsWith('/2')) return Response.json({ error: '存储暂不可用' }, { status: 503 });
+    if (fail && path.endsWith('/5')) throw new Error('网络中断');
+    return new Response(null, { status: 204 });
+  });
+  const progress = () => processed++;
+  const selected = photos.slice(1, 7);
+  const failed = await deletePhotos(selected, progress);
+  assert.equal(peak, 3);
+  assert.equal(processed, selected.length);
+  assert.deepEqual(calls, selected.map(p => ({ path: '/api/admin/files/' + p.id, method: 'DELETE', body: undefined })));
+  assert.deepEqual(failed.map(p => [p.id, p.error]), [['2', '存储暂不可用'], ['5', '网络中断']]);
+  fail = false;
+  assert.deepEqual(await deletePhotos(failed, progress), []);
+  assert.deepEqual(calls.slice(selected.length).map(c => c.path), ['/api/admin/files/2', '/api/admin/files/5']);
+  assert.equal(processed, 8);
 });
