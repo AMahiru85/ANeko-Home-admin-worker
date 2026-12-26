@@ -5,6 +5,7 @@ import { registerHooks } from 'node:module';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { sign } from 'hono/jwt';
 import { getPlatformProxy, unstable_readConfig } from 'wrangler';
+import { MAX_DRIVE_BYTES, PART_BYTES } from '../src/lib/types.ts';
 
 // Match Wrangler's SQL text modules when running the Worker directly in Node.
 const hooks = registerHooks({
@@ -48,6 +49,16 @@ before(async () => {
   // Node streams lose their length across the Wrangler proxy, unlike native Worker requests.
   const BUCKET = {
     put: async (name, bytes) => bucket.put(name, bytes instanceof ReadableStream ? await new Response(bytes).arrayBuffer() : bytes),
+    head: name => bucket.head(name),
+    createMultipartUpload: name => bucket.createMultipartUpload(name),
+    resumeMultipartUpload(name, id) {
+      const upload = bucket.resumeMultipartUpload(name, id);
+      return {
+        uploadPart: async (part, stream) => upload.uploadPart(part, await new Response(stream).arrayBuffer()),
+        complete: parts => upload.complete(parts),
+        abort: () => upload.abort(),
+      };
+    },
     get: (...args) => bucket.get(...args),
     delete: name => bucket.delete(name),
   };
@@ -173,7 +184,7 @@ test('concurrent first admin visits initialize D1 without granting access', asyn
   const { results } = await bindings.DB.prepare(`SELECT name FROM sqlite_schema
     WHERE name NOT GLOB '_*' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
   assert.deepEqual(results.map(row => row.name), [
-    'files', 'files_by_kind', 'messages', 'messages_by_date', 'posts', 'posts_by_date', 'sessions',
+    'drive_parts', 'drive_uploads', 'files', 'files_by_kind', 'messages', 'messages_by_date', 'posts', 'posts_by_date', 'sessions',
   ]);
   assert.deepEqual(await (await posts()).json(), []);
   const session = await call('session', 'POST', { key }, {}, bindings);
@@ -370,6 +381,125 @@ test('JSON size limit does not apply to streamed file uploads', async () => {
   assert.equal(file.bytes, size);
   assert.equal((await admin(`admin/files/${id}`, 'DELETE')).status, 204);
   assert.equal((await admin(`admin/files/${id}`, 'DELETE')).status, 404);
+});
+
+const uploadMeta = { kind: 'drive', bytes: PART_BYTES + 7, name: '分片.zip', folder: '大文件', published: true, fingerprint: '1'.repeat(64) };
+
+test('only admins can manage multipart uploads, and only drive files above 96 MiB qualify', async () => {
+  for (const [path, method] of [['', 'GET'], ['', 'POST'], ['/a/1', 'PUT'], ['/a/complete', 'POST'], ['/a', 'DELETE']]) {
+    assert.equal((await call('admin/uploads' + path, method)).status, 401);
+    assert.equal((await admin('admin/uploads' + path, method, null, { Origin: frontend })).status, 403);
+  }
+  const start = data => admin('admin/uploads', 'POST', { ...uploadMeta, ...data });
+  for (const invalid of [{ kind: 'gallery' }, { name: '  ' }, { folder: 'a/b' }, { published: 1 },
+    { fingerprint: '' }, { bytes: PART_BYTES }, { bytes: PART_BYTES + .5 }]) {
+    assert.equal((await start(invalid)).status, 400);
+  }
+  assert.equal((await start({ bytes: MAX_DRIVE_BYTES + 1 })).status, 413);
+  assert.equal((await call('admin/uploads', 'POST', uploadMeta, { cookie }, { ...env, BUCKET: undefined })).status, 503);
+  assert.deepEqual(await (await admin('admin/uploads')).json(), []);
+});
+
+test('partial uploads are resumable, private, ordered by the server, and cancellable in R2 and D1', async () => {
+  const start = () => admin('admin/uploads', 'POST', uploadMeta);
+  const response = await start();
+  assert.equal(response.status, 201);
+  const { id, parts } = await response.json();
+  assert.deepEqual(parts, []);
+  const path = 'admin/uploads/' + id;
+  const tail = Buffer.from('partial');
+  for (const part of [0, 1, 3, 1.5, 'x']) assert.equal((await admin(path + '/' + part, 'PUT', tail)).status, 400);
+  assert.equal((await admin(path + '/2', 'PUT', Buffer.from('bad'))).status, 400);
+  assert.equal((await admin(path + '/2', 'PUT', tail)).status, 204);
+  assert.equal((await admin(path + '/2', 'PUT', tail)).status, 204);
+  assert.equal((await admin(path + '/complete', 'POST')).status, 409);
+  assert.deepEqual(await (await start()).json(), { id, parts: [2] });
+  assert.equal((await admin('admin/uploads', 'POST', { ...uploadMeta, published: false })).status, 409);
+  const { kind, ...fields } = uploadMeta;
+  assert.deepEqual(await (await admin('admin/uploads')).json(), [{ ...fields, id, uploaded: tail.length }]);
+  assert.deepEqual(await (await admin('admin/files?kind=' + kind)).json(), []);
+  assert.equal((await (await admin('admin/summary')).json()).counts.drive, 0);
+  assert.equal((await call('files/' + id)).status, 404);
+  const uploadId = await env.DB.prepare('SELECT upload_id FROM drive_uploads WHERE id=?').bind(id).first('upload_id');
+  assert.equal((await admin(path, 'DELETE')).status, 204);
+  assert.equal((await admin(path, 'DELETE')).status, 204);
+  assert.equal((await admin(path + '/2', 'PUT', tail)).status, 404);
+  assert.equal((await admin(path + '/complete', 'POST')).status, 404);
+  assert.deepEqual(await (await admin('admin/uploads')).json(), []);
+  assert.equal(await env.DB.prepare('SELECT count(*) AS n FROM drive_parts WHERE upload=?').bind(id).first('n'), 0);
+  const job = proxy.env.BUCKET.resumeMultipartUpload('files/' + id, uploadId);
+  await assert.rejects(job.uploadPart(2, tail), /does not exist/);
+});
+
+// Produce full-size streams in bounded memory, including on CI.
+function putStream(bindings, path, size) {
+  const chunk = new Uint8Array(256 * 1024);
+  let left = size;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (!left) return controller.close();
+      const next = chunk.subarray(0, left);
+      controller.enqueue(next);
+      left -= next.length;
+    },
+  });
+  return worker.fetch(new Request(origin + '/api/' + path, {
+    method: 'PUT', headers: { Origin: origin, cookie, 'Content-Length': String(size) }, duplex: 'half', body,
+  }), bindings);
+}
+
+test('streamed drive parts merge in order and finalization recovers without repeating the R2 merge', async t => {
+  const uploaded = [];
+  let object, merges = 0, inspections = 0;
+  const bindings = { ...env, BUCKET: {
+    async createMultipartUpload() { return { uploadId: 'server-only' }; },
+    resumeMultipartUpload(key, id) {
+      assert.equal(key, 'files/' + fileId);
+      assert.equal(id, 'server-only');
+      return {
+        async uploadPart(number, stream) {
+          assert.ok(stream instanceof ReadableStream);
+          let bytes = 0;
+          for await (const chunk of stream) bytes += chunk.length;
+          uploaded.push([number, bytes]);
+          return { partNumber: number, etag: 'r2-' + number };
+        },
+        async complete(parts) {
+          merges++;
+          assert.deepEqual(parts, [{ partNumber: 1, etag: 'r2-1' }, { partNumber: 2, etag: 'r2-2' }]);
+          return object = { size: uploadMeta.bytes };
+        },
+      };
+    },
+    async head() { return object; },
+    async get(key, options) {
+      assert.equal(key, 'files/' + fileId);
+      assert.equal(options.range.length, 262144);
+      if (!inspections++) return null;
+      return new Response('archive');
+    },
+  } };
+  const start = await call('admin/uploads', 'POST', uploadMeta, { cookie }, bindings);
+  const { id: fileId } = await start.json();
+  const path = 'admin/uploads/' + fileId;
+  t.after(() => admin('admin/files/' + fileId, 'DELETE'));
+  assert.equal((await putStream(bindings, path + '/1', PART_BYTES + 1)).status, 413);
+  assert.equal((await putStream(bindings, path + '/2', 7)).status, 204);
+  assert.equal((await putStream(bindings, path + '/1', PART_BYTES)).status, 204);
+  assert.deepEqual(uploaded, [[2, 7], [1, PART_BYTES]]);
+  const finish = () => call(path + '/complete', 'POST', null, { cookie }, bindings);
+  assert.equal((await finish()).status, 502);
+  assert.equal((await admin(path, 'DELETE')).status, 409);
+  assert.deepEqual(await (await admin('admin/files?kind=drive')).json(), []);
+  assert.equal((await finish()).status, 201);
+  assert.equal((await finish()).status, 200);
+  assert.equal(merges, 1);
+  assert.deepEqual(await (await admin('admin/uploads')).json(), []);
+  assert.equal(await env.DB.prepare('SELECT count(*) AS n FROM drive_parts').first('n'), 0);
+  const files = await (await admin('admin/files?kind=drive')).json();
+  assert.deepEqual(files, [{ id: fileId, name: uploadMeta.name, folder: uploadMeta.folder, published: true,
+    bytes: uploadMeta.bytes, width: null, height: null }]);
+  assert.equal((await (await call('drive')).json()).folders[0].files[0].bytes, uploadMeta.bytes);
 });
 
 test('blog: draft, publish, withdraw and delete', async () => {

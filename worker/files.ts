@@ -1,22 +1,22 @@
 import { imageSize } from 'image-size';
 import { bucket, check, flag, input, isRecord, text, type ApiContext, type DbRow } from './http.ts';
-import type { FileKind, StoredFile } from '../src/lib/types.ts';
+import { PART_BYTES, type FileKind, type StoredFile } from '../src/lib/types.ts';
 
 type PublicFile = Pick<StoredFile, 'id' | 'name' | 'folder' | 'width' | 'height' | 'bytes'>;
 type Download = Pick<StoredFile, 'name' | 'width'> & { mime: string };
 
 const types = new Map([['jpg', 'image/jpeg'], ['png', 'image/png'], ['gif', 'image/gif'], ['webp', 'image/webp'], ['avif', 'image/avif']]);
-const key = (id: string) => `files/${id}`;
+export const fileKey = (id: string) => `files/${id}`;
 
-function metadata(data: Record<string, unknown>, kind: FileKind) {
+export function metadata(data: Record<string, unknown>, kind: FileKind) {
   const name = text(data.name, 200);
   const folder = text(data.folder ?? '', 80, kind === 'drive');
   check(!/[\x00-\x1f\\/]/.test(name + folder), 400, '名称不能包含斜杠或换行');
-  return [name, folder, flag(data.published ?? false)];
+  return [name, folder, flag(data.published ?? false)] as const;
 }
 
 async function inspect(bucket: R2Bucket, id: string, size: number) {
-  const object = await bucket.get(key(id), { range: { offset: 0, length: Math.min(size, 262144) } });
+  const object = await bucket.get(fileKey(id), { range: { offset: 0, length: Math.min(size, 262144) } });
   check(object, 502, '无法读取上传的文件');
   const header = new Uint8Array(await object.arrayBuffer());
   try {
@@ -31,11 +31,18 @@ async function inspect(bucket: R2Bucket, id: string, size: number) {
   return ['application/octet-stream', null, null];
 }
 
+export async function fileRecord(c: ApiContext, id: string, kind: FileKind, fields: ReturnType<typeof metadata>, size: number) {
+  const info = await inspect(bucket(c), id, size);
+  check(kind === 'drive' || info[1], 415, '相册仅支持 JPEG、PNG、WebP、GIF 和 AVIF 图片');
+  return c.get('db').prepare(`INSERT INTO files (id,kind,name,folder,published,bytes,mime,width,height,created)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(id, kind, ...fields, size, ...info, Date.now());
+}
+
 export async function upload(c: ApiContext) {
   const BUCKET = bucket(c);
   const size = Number(c.req.header('Content-Length'));
   check(size > 0 && c.req.raw.body, 400, '请选择非空文件');
-  check(size <= 96 * 1024 * 1024, 413, '单个文件不能超过 96 MiB');
+  check(size <= PART_BYTES, 413, '文件过大，请重新选择');
   let data: unknown;
   try {
     data = JSON.parse(decodeURIComponent(c.req.header('X-File-Meta') ?? ''));
@@ -45,15 +52,12 @@ export async function upload(c: ApiContext) {
   check(isRecord(data) && (data.kind === 'gallery' || data.kind === 'drive'));
   const fields = metadata(data, data.kind);
   const id = crypto.randomUUID();
-  const object = await BUCKET.put(key(id), c.req.raw.body);
+  const object = await BUCKET.put(fileKey(id), c.req.raw.body);
   check(object, 502, '文件上传失败');
   try {
-    const info = await inspect(BUCKET, id, object.size);
-    check(data.kind === 'drive' || info[1], 415, '相册仅支持 JPEG、PNG、WebP、GIF 和 AVIF 图片');
-    await c.get('db').prepare(`INSERT INTO files (id,kind,name,folder,published,bytes,mime,width,height,created)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(id, data.kind, ...fields, object.size, ...info, Date.now()).run();
+    await (await fileRecord(c, id, data.kind, fields, object.size)).run();
   } catch (error) {
-    await BUCKET.delete(key(id));
+    await BUCKET.delete(fileKey(id));
     throw error;
   }
   return c.json({ id }, 201);
@@ -76,7 +80,7 @@ export async function removeFile(c: ApiContext) {
   // Hide the entry before removing its object. A failed R2 delete remains retryable.
   const result = await c.get('db').prepare('UPDATE files SET published=0 WHERE id=?').bind(id).run();
   check(result.meta.changes, 404, '文件不存在');
-  await BUCKET.delete(key(id));
+  await BUCKET.delete(fileKey(id));
   await c.get('db').prepare('DELETE FROM files WHERE id=?').bind(id).run();
   return c.body(null, 204);
 }
@@ -89,7 +93,7 @@ export function serveFile(admin: boolean) {
     check(row, 404, '文件不存在');
     const preview = c.req.query('preview') === '1';
     check(!preview || row.width, 404, '该文件没有预览');
-    const object = await bucket(c).get(key(id));
+    const object = await bucket(c).get(fileKey(id));
     check(object, 404, '原件不存在');
     const encoded = encodeURIComponent(row.name).replace(/['()*]/g, s => '%' + s.charCodeAt(0).toString(16));
     c.header('Content-Disposition', preview ? 'inline' : `attachment; filename*=UTF-8''${encoded}`);

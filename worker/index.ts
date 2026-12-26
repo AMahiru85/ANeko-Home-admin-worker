@@ -5,6 +5,7 @@ import { ensureStorage } from './storage.ts';
 import { beginAccess, findSession, finishAccess, login, loginChallenge, logout, requireAdmin } from './auth.ts';
 import { adminPosts, adminPost, savePost, deletePost, listPosts, article } from './posts.ts';
 import { adminFiles, upload, editFile, removeFile, publicFiles, serveFile } from './files.ts';
+import { abortUpload, finishUpload, pendingUploads, startUpload, uploadPart } from './uploads.ts';
 import { receive, listMail, updateMail, reply, original } from './mail.ts';
 import type { Summary } from '../src/lib/types.ts';
 
@@ -49,6 +50,15 @@ app.get('/api/admin/files/:id', serveFile(true));
 app.post('/api/admin/files', upload);
 app.put('/api/admin/files/:id', jsonLimit, editFile);
 app.delete('/api/admin/files/:id', removeFile);
+app.use('/api/admin/uploads/*', async (c, next) => {
+  await ensureStorage(c.get('db'));
+  return next();
+});
+app.get('/api/admin/uploads', pendingUploads);
+app.post('/api/admin/uploads', jsonLimit, startUpload);
+app.put('/api/admin/uploads/:id/:part', uploadPart);
+app.post('/api/admin/uploads/:id/complete', finishUpload);
+app.delete('/api/admin/uploads/:id', abortUpload);
 app.get('/api/admin/original/:id', original);
 
 async function adminSummary(c: ApiContext) {
@@ -62,7 +72,7 @@ async function adminSummary(c: ApiContext) {
 app.notFound(c => c.json({ error: 'Not found' }, 404));
 app.onError((error, c) => {
   if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
-  if (/no such table: (sessions|posts|files|messages)\b/i.test(error.message)) {
+  if (/no such table: (sessions|posts|files|messages|drive_uploads|drive_parts)\b/i.test(error.message)) {
     return c.json({ error: 'D1 数据表尚未初始化，请先打开管理后台' }, 503);
   }
   console.error('Worker request failed', error.name, error.message);

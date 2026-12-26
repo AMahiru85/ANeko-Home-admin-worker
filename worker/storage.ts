@@ -1,13 +1,14 @@
 import { HTTPException } from 'hono/http-exception';
 import schema from '../migrations/0001_storage.sql';
+import uploads from '../migrations/0002_drive_uploads.sql';
 
-// Only split the initial schema's CREATE statements at line-ending semicolons.
-const statements = schema.split(/;\s*$/m).map(sql => sql.trim()).filter(Boolean);
+// Migrations contain only idempotent CREATE statements with line-ending semicolons.
+const statements = [schema, uploads].flatMap(sql => sql.split(/;\s*$/m)).map(sql => sql.trim()).filter(Boolean);
 const initializations = new WeakMap<D1Database, Promise<void>>();
 
 async function initialize(db: D1Database) {
   const count = await db.prepare(`SELECT count(*) AS total FROM sqlite_schema
-    WHERE (type = 'table' AND name IN ('sessions', 'posts', 'files', 'messages'))
+    WHERE (type = 'table' AND name IN ('sessions', 'posts', 'files', 'messages', 'drive_uploads', 'drive_parts'))
        OR (type = 'index' AND name IN ('posts_by_date', 'files_by_kind', 'messages_by_date'))`)
     .first<number>('total');
   // Other Worker instances can still initialize the same database concurrently.

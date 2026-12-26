@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { Check, CloudUpload, Download, File, ListChecks, LockKeyhole, Save, Trash2, X } from '@lucide/vue';
 import { deleteFile, preview, saveFile } from '../lib/files';
+import { formatBytes } from '../lib/drive';
 import { useEditableList } from '../lib/list';
 import type { FileDetails, FileKind, StoredFile } from '../lib/types';
 import Toolbar from './Toolbar.vue';
@@ -9,6 +10,7 @@ import ListStatus from './ListStatus.vue';
 import EditorHeader from './EditorHeader.vue';
 import PhotoBatch from './PhotoBatch.vue';
 import PhotoDelete from './PhotoDelete.vue';
+import DriveUpload from './DriveUpload.vue';
 
 const { kind } = defineProps<{ kind: FileKind }>();
 const gallery = kind === 'gallery';
@@ -21,7 +23,8 @@ const collator = new Intl.Collator('zh', { numeric: true });
 const sorted = computed(() => gallery ? items.value : items.value.toSorted((a, b) => collator.compare(a.name, b.name)));
 const rows = computed(() => filtered(item => (filter.value === null || item.folder === filter.value)
   && matches(item.name, item.folder), sorted.value));
-const lightbox = ref<HTMLDialogElement>(), picker = ref<HTMLInputElement>();
+const lightbox = ref<HTMLDialogElement>();
+const driveUpload = ref(false);
 const selected = ref<StoredFile | null>(null);
 const checked = ref<Set<string> | null>(null);
 const batch = ref<StoredFile[] | null>(null);
@@ -32,7 +35,6 @@ const chosen = computed(() => {
 });
 const hiddenCount = computed(() => chosen.value.length - rows.value.filter(row => checked.value?.has(row.id)).length);
 const allChecked = computed(() => rows.value.length > 0 && rows.value.every(row => checked.value?.has(row.id)));
-const bytes = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MiB` : `${Math.ceil(n / 1024)} KiB`;
 watch(items, () => {
   if (filter.value !== null && !folders.value.includes(filter.value)) filter.value = null;
   if (checked.value?.size && checked.value.size !== chosen.value.length) {
@@ -57,15 +59,17 @@ function toggleAll() {
   }
 }
 function open(item?: StoredFile) {
-  if (gallery && !item) {
-    batch.value = chosen.value;
+  if (!item) {
+    if (gallery) batch.value = chosen.value;
+    else driveUpload.value = true;
     return;
   }
-  const { id = '', name = '', folder = filter.value ?? '', published = false } = item ?? {};
+  const { id, name, folder, published } = item;
   return show({ id, name, folder, published });
 }
 function closeBatch(changed: boolean) {
   batch.value = null;
+  driveUpload.value = false;
   if (!changed) return;
   checked.value = null;
   filter.value = null;
@@ -86,13 +90,9 @@ function closeDelete(failed?: string[]) {
   // The Worker may have hidden an original before R2 failed. Refresh its visibility.
   if (failed.length) void reload();
 }
-function pick() {
-  const file = picker.value?.files?.[0];
-  if (file && current.value) current.value.name = file.name;
-}
 function save() {
   const data = current.value;
-  if (data) return persist(() => saveFile(kind, data, picker.value?.files?.[0]));
+  if (data) return persist(() => saveFile(kind, data));
 }
 function removeCurrent() {
   const item = items.value.find(row => row.id === current.value?.id);
@@ -125,7 +125,7 @@ function removeCurrent() {
         <img v-if="item.width" loading="lazy" :src="preview(item.id)" alt=""><File v-else />
         <i v-if="checked" class="mark" aria-hidden="true"><Check v-if="checked.has(item.id)" /></i>
         <span><LockKeyhole v-if="!item.published" aria-label="私密" />{{ item.name }}</span>
-        <small v-if="!gallery">{{ bytes(item.bytes) }}</small>
+        <small v-if="!gallery">{{ formatBytes(item.bytes) }}</small>
       </button>
     </TransitionGroup>
     <aside v-if="selected && !checked" :key="selected.id">
@@ -135,7 +135,7 @@ function removeCurrent() {
       <dl>
         <dt>{{ gallery ? '分类' : '文件夹' }}</dt><dd>{{ selected.folder || '根目录' }}</dd>
         <dt v-if="selected.width">尺寸</dt><dd v-if="selected.width">{{ selected.width }} × {{ selected.height }}</dd>
-        <dt>大小</dt><dd>{{ bytes(selected.bytes) }}</dd>
+        <dt>大小</dt><dd>{{ formatBytes(selected.bytes) }}</dd>
         <dt>可见范围</dt><dd>{{ selected.published ? '公开' : '私密' }}</dd>
       </dl>
       <footer>
@@ -148,10 +148,10 @@ function removeCurrent() {
   </div>
   <PhotoBatch v-if="batch" :items="batch" :folders="folders" :folder="filter ?? '未分类'" @close="closeBatch" />
   <PhotoDelete v-if="deleting" :items="deleting" :hidden-count="hiddenCount" @close="closeDelete" />
+  <DriveUpload v-if="driveUpload" :folders="folders" :folder="filter ?? ''" @close="closeBatch" />
   <dialog ref="editor" @close="current = null" @cancel="busy && $event.preventDefault()">
     <form v-if="current" class="editor file-form" @submit.prevent="save()">
-      <EditorHeader :busy="busy" :title="(current.id ? '编辑' : '上传') + (gallery ? '图片' : '文件')" @close="editor?.close()" />
-      <input v-if="!current.id" ref="picker" aria-label="选择文件" type="file" required @change="pick">
+      <EditorHeader :busy="busy" :title="gallery ? '编辑图片' : '编辑文件'" @close="editor?.close()" />
       <label>{{ gallery ? '标题' : '文件名' }}
         <input v-model="current.name" required maxlength="200">
       </label>
@@ -161,7 +161,7 @@ function removeCurrent() {
       <datalist id="folders"><option v-for="folder in folders" :key="folder" :value="folder" /></datalist>
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       <footer>
-        <button type="button" class="danger" v-if="current.id" :title="gallery ? '删除照片' : '删除文件'" :aria-label="gallery ? '删除照片' : '删除文件'" :disabled="busy" @click="removeCurrent"><Trash2 /></button>
+        <button type="button" class="danger" :title="gallery ? '删除照片' : '删除文件'" :aria-label="gallery ? '删除照片' : '删除文件'" :disabled="busy" @click="removeCurrent"><Trash2 /></button>
         <label class="check"><input type="checkbox" v-model="current.published">公开</label>
         <button class="primary" :disabled="busy"><Save />{{ busy ? '处理中…' : '保存' }}</button>
       </footer>

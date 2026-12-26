@@ -1,15 +1,17 @@
 import { errorMessage, write } from './api.ts';
-import type { FileDetails, FileKind } from './types.ts';
+import { uploadDrive, type DriveTransfer } from './drive.ts';
+import { PART_BYTES, type FileDetails, type FileKind } from './types.ts';
 
 export const preview = (id: string) => `/api/admin/files/${id}?preview=1`;
 
-export function saveFile(kind: FileKind, { id, name, folder, published }: FileDetails, file?: File) {
+export function saveFile(kind: FileKind, { id, name, folder, published }: FileDetails, file?: File, transfer?: DriveTransfer) {
   name = name.trim();
   folder = folder.trim();
   if (!name || (kind === 'gallery' && !folder)) throw new Error(kind === 'gallery' ? '请填写标题和分类' : '请填写文件名');
   if (id) return write(`admin/files/${id}`, 'PUT', { name, folder, published });
   if (!file?.size) throw new Error('请选择非空文件');
-  if (file.size > 96 * 1024 * 1024) throw new Error('单个文件不能超过 96 MiB');
+  if (kind === 'drive') return uploadDrive(file, { name, folder, published }, transfer);
+  if (file.size > PART_BYTES) throw new Error('单张照片不能超过 96 MiB');
   return write('admin/files', 'POST', { kind, name, folder, published }, file);
 }
 
