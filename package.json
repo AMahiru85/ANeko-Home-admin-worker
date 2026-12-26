@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@types/html-to-text": "9.0.4",
     "@types/node": "24.19.4",
     "typescript": "6.0.3",
     "vue-tsc": "^3.4.1",
@@ -29,7 +30,10 @@
     "@lucide/vue": "1.89.0",
     "astro": "7.4.12",
     "hono": "^5.0.1",
+    "html-to-text": "10.0.1",
     "image-size": "^2.3.0",
+    "imapflow": "2.15.2",
+    "nodemailer": "11.4.0",
     "postal-mime": "^4.2.1",
     "vue": "3.5.45",
     "yaml": "2.9.1"

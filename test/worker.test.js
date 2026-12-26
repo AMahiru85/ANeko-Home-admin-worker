@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { sign } from 'hono/jwt';
+import { ImapFlow } from 'imapflow';
+import nodemailer from 'nodemailer';
 import { getPlatformProxy, unstable_readConfig } from 'wrangler';
 import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES } from '../src/lib/types.ts';
 
@@ -184,7 +186,8 @@ test('concurrent first admin visits initialize D1 without granting access', asyn
   const { results } = await bindings.DB.prepare(`SELECT name FROM sqlite_schema
     WHERE name NOT GLOB '_*' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
   assert.deepEqual(results.map(row => row.name), [
-    'drive_parts', 'drive_upload_sizes', 'drive_uploads', 'files', 'files_by_kind', 'messages', 'messages_by_date', 'posts', 'posts_by_date', 'sessions',
+    'drive_parts', 'drive_upload_sizes', 'drive_uploads', 'files', 'files_by_kind', 'mail_drafts', 'mail_settings',
+    'messages', 'messages_by_date', 'posts', 'posts_by_date', 'sessions',
   ]);
   assert.deepEqual(await (await posts()).json(), []);
   const session = await call('session', 'POST', { key }, {}, bindings);
@@ -685,4 +688,293 @@ test('private inbox: receive, archive, draft and optional sending binding', asyn
   assert.equal(response.status, 204);
   assert.equal(sent.to, 'lin@example.org');
   assert.equal((await messages())[0].draft, '');
+});
+
+const imapEnv = { IMAP_HOST: 'imap.example.org', IMAP_USER: 'owner@example.org', IMAP_PASSWORD: 'test-mail-secret' };
+const smtpEnv = { ...imapEnv, SMTP_HOST: 'smtp.example.org' };
+const settingsPath = 'admin/mail/settings';
+const testMailKey = () => randomBytes(32).toString('base64url');
+const storedProfile = () => env.DB.prepare('SELECT payload FROM mail_settings WHERE id=1').first('payload');
+const testMail = { to: 'recipient@example.org', subject: 'Settings test', text: 'Test message' };
+
+test('mail connection settings require a same-origin admin session, and a valid storage key to save', async () => {
+  const data = { imapHost: imapEnv.IMAP_HOST, imapUser: imapEnv.IMAP_USER, imapPassword: '' };
+  const legacy = { ...env, ...smtpEnv };
+  for (const [path, method] of [[settingsPath, 'GET'], [settingsPath, 'POST'], [settingsPath + '/reset', 'POST']]) {
+    const body = method === 'GET' ? null : data;
+    assert.equal((await call(path, method, body, {}, legacy)).status, 401);
+    assert.equal((await call(path, method, body, { cookie, Origin: frontend }, legacy)).status, 403);
+  }
+  const result = await call(settingsPath, 'GET', null, { cookie }, legacy);
+  assert.equal(result.status, 200);
+  assert.match(result.headers.get('Cache-Control'), /no-store/);
+  const body = await result.text();
+  assert.ok(!body.includes(imapEnv.IMAP_PASSWORD));
+  const { source, state, hasImapPassword, hasSmtpPassword, fields } = JSON.parse(body);
+  assert.deepEqual([source, state, hasImapPassword, hasSmtpPassword], ['worker', 'needs-key', true, false]);
+  assert.equal(fields.imapHost, imapEnv.IMAP_HOST);
+  const partialKey = { ...legacy, MAIL_CONFIG_KEY: 'too-short' };
+  assert.equal((await call(settingsPath, 'POST', data, { cookie }, partialKey)).status, 503);
+  assert.equal(await storedProfile(), null);
+});
+
+test('dashboard settings are stored encrypted, used by both mail protocols, and never return stored passwords', async t => {
+  t.after(() => env.DB.prepare('DELETE FROM mail_settings').run());
+  const connection = { ...env, MAIL_CONFIG_KEY: testMailKey() };
+  const visit = (path, method, data, override) => call(path, method, data, { cookie }, { ...connection, ...override });
+  const input = { imapHost: 'imap.dashboard.example.org', imapUser: 'manager@example.org', imapPassword: 'test-imap-app-password',
+    smtpHost: 'smtp.dashboard.example.org', smtpPort: '587', smtpUser: 'relay@example.org', smtpPassword: 'test-smtp-app-password',
+    from: 'sender@example.org', archiveFolder: 'Mail/Archive' };
+  for (const patch of [{ imapHost: 'https://imap.example.org' }, { imapHost: '127.0.0.1' }, { smtpPort: '25' }, { from: 'invalid' }]) {
+    assert.equal((await visit(settingsPath, 'POST', { ...input, ...patch })).status, 400);
+  }
+  assert.equal(await storedProfile(), null);
+  const save = await visit(settingsPath, 'POST', input);
+  assert.equal(save.status, 200);
+  const payload = await storedProfile();
+  assert.match(payload, /^v1\.[a-z0-9_-]{16}\.[a-z0-9_-]+$/i);
+  const saved = await save.text();
+  for (const secret of [input.imapPassword, input.smtpPassword, connection.MAIL_CONFIG_KEY]) {
+    assert.ok(!payload.includes(secret));
+    assert.ok(!saved.includes(secret));
+  }
+  const profile = JSON.parse(saved);
+  assert.equal(profile.source, 'admin');
+  assert.equal(profile.state, 'ready');
+  assert.equal(profile.hasImapPassword, true);
+  assert.equal(profile.hasSmtpPassword, true);
+  assert.deepEqual(await (await visit(settingsPath)).json(), profile);
+  assert.deepEqual(await (await visit('mail/settings')).json(), { canSend: true });
+  assert.equal((await (await visit('admin/summary')).json()).canSend, true);
+
+  const connect = t.mock.method(ImapFlow.prototype, 'connect', async function () {
+    assert.equal(this.options.host, input.imapHost);
+    assert.equal(this.options.port, 993);
+    assert.deepEqual(this.options.auth, { user: input.imapUser, pass: input.imapPassword });
+  });
+  t.mock.method(ImapFlow.prototype, 'close', () => {});
+  t.mock.method(ImapFlow.prototype, 'list', async ({ specialUseHints }) => {
+    assert.equal(specialUseHints.archive, input.archiveFolder);
+    return [];
+  });
+  t.mock.method(ImapFlow.prototype, 'mailboxOpen', async () => ({ exists: 0 }));
+  const outgoing = [];
+  const smtp = t.mock.method(nodemailer, 'createTransport', () => ({ close() {}, async sendMail(message) { outgoing.push(message); } }));
+  assert.equal((await visit('mail/messages', 'GET', null, smtpEnv)).status, 200);
+  assert.equal(connect.mock.callCount(), 1);
+  assert.equal((await visit('mail/compose', 'POST', testMail, smtpEnv)).status, 204);
+  const [tls] = smtp.mock.calls[0].arguments;
+  assert.equal(tls.host, input.smtpHost);
+  assert.equal(tls.port, 587);
+  assert.equal(tls.requireTLS, true);
+  assert.deepEqual(tls.auth, { user: input.smtpUser, pass: input.smtpPassword });
+  assert.equal(outgoing[0].from, input.from);
+
+  const keep = { ...input, imapPassword: '', smtpPassword: '' };
+  for (const patch of [{ imapUser: 'other@example.org' }, { smtpHost: 'other.example.org' },
+    { smtpHost: 'other.example.org', smtpPassword: null }]) {
+    assert.equal((await visit(settingsPath, 'POST', { ...keep, ...patch })).status, 400);
+  }
+  assert.equal(await storedProfile(), payload);
+  assert.equal((await visit(settingsPath, 'POST', keep)).status, 200);
+  assert.notEqual((await storedProfile()).split('.')[1], payload.split('.')[1], 'each save uses a fresh nonce');
+  assert.equal((await visit('mail/compose', 'POST', testMail)).status, 204);
+  assert.equal(smtp.mock.calls.at(-1).arguments[0].auth.pass, input.smtpPassword);
+  const shared = await visit(settingsPath, 'POST', { ...keep, smtpPassword: null });
+  assert.equal(shared.status, 200);
+  assert.equal((await shared.json()).hasSmtpPassword, false);
+  assert.equal((await visit('mail/compose', 'POST', testMail)).status, 204);
+  assert.equal(smtp.mock.calls.at(-1).arguments[0].auth.pass, input.imapPassword);
+
+  const reset = await visit(settingsPath + '/reset', 'POST', {}, smtpEnv);
+  assert.equal(reset.status, 200);
+  assert.equal((await reset.json()).source, 'worker');
+  assert.equal(await storedProfile(), null);
+  assert.deepEqual(await (await visit('mail/settings')).json(), { canSend: false });
+  assert.deepEqual(await (await visit('mail/settings', 'GET', null, smtpEnv)).json(), { canSend: true });
+});
+
+test('an unreadable mail profile fails closed without preventing admin login or explicit reset', async t => {
+  t.after(() => env.DB.prepare('DELETE FROM mail_settings').run());
+  const original = { ...env, ...smtpEnv, MAIL_CONFIG_KEY: testMailKey() };
+  const settings = { imapHost: imapEnv.IMAP_HOST, imapUser: imapEnv.IMAP_USER, smtpHost: smtpEnv.SMTP_HOST, smtpPassword: null };
+  assert.equal((await call(settingsPath, 'POST', settings, { cookie }, original)).status, 200, 'unchanged Worker credentials can be migrated');
+  const rotated = { ...original, MAIL_CONFIG_KEY: testMailKey() };
+  const visit = (path, method, data) => call(path, method, data, { cookie }, rotated);
+  const locked = await (await visit(settingsPath)).json();
+  assert.equal(locked.state, 'locked');
+  assert.equal(locked.hasImapPassword, false);
+  assert.equal((await (await visit('session')).json()).canSend, false);
+  assert.deepEqual(await (await visit('mail/settings')).json(), { canSend: false });
+  const connect = t.mock.method(ImapFlow.prototype, 'connect', async () => { throw new Error('Unexpected connection'); });
+  const smtp = t.mock.method(nodemailer, 'createTransport', () => { throw new Error('Unexpected connection'); });
+  assert.equal((await visit('mail/messages')).status, 503);
+  assert.equal((await visit('mail/compose', 'POST', testMail)).status, 503);
+  assert.equal((await visit(settingsPath, 'POST', settings)).status, 503);
+  assert.equal(connect.mock.callCount() + smtp.mock.callCount(), 0);
+  const reset = await visit(settingsPath + '/reset', 'POST', {});
+  assert.equal(reset.status, 200);
+  assert.equal((await reset.json()).canSend, true);
+});
+
+test('IMAP and SMTP routes require an admin session and incomplete settings never open a connection', async t => {
+  const connect = t.mock.method(ImapFlow.prototype, 'connect', async () => { throw new Error('Unexpected connection'); });
+  const smtp = t.mock.method(nodemailer, 'createTransport', () => { throw new Error('Unexpected connection'); });
+  const configured = { ...env, ...smtpEnv };
+  const message = { to: 'reader@example.org', subject: 'Hello', text: 'Test' };
+  for (const [path, method, data] of [
+    ['mail/settings', 'GET'], ['mail/messages', 'GET'], ['mail/messages/imap.inbox.invalid', 'GET'],
+    ['mail/messages/imap.inbox.invalid', 'PATCH', { unread: false }], ['mail/compose', 'POST', message],
+    ['mail/messages/imap.inbox.invalid/reply', 'POST', { text: 'Reply' }], ['admin/original/imap.inbox.invalid', 'GET'],
+  ]) assert.equal((await call(path, method, data, {}, configured)).status, 401);
+  const incomplete = { ...configured, IMAP_PASSWORD: '', SMTP_PORT: '25', MAIL_FROM: 'owner@example.org',
+    EMAIL: { send() { assert.fail('An explicit SMTP configuration must never silently fall back'); } } };
+  assert.equal((await call('mail/messages', 'GET', null, { cookie }, incomplete)).status, 503);
+  assert.deepEqual(await (await call('mail/settings', 'GET', null, { cookie }, incomplete)).json(), { canSend: false });
+  assert.equal((await call('mail/compose', 'POST', message, { cookie }, incomplete)).status, 503);
+  assert.equal(connect.mock.callCount() + smtp.mock.callCount(), 0);
+});
+
+test('IMAP reads bodies on demand, checks UID validity, and synchronizes flags and moves without losing drafts', async t => {
+  const uidValidity = { INBOX: 42n, 'Personal/Archive': 9n, Deleted: 17n };
+  const raw = Buffer.from('From: Writer <writer@example.org>\r\nSubject: Notes\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<p>Hello &amp; good day</p><img src="https://example.org/remote" alt="tracker">');
+  const flags = new Set();
+  const message = { uid: 5, flags, internalDate: new Date('2026-12-11T07:00:00Z'), size: raw.length, source: raw,
+    envelope: { subject: 'Notes', from: [{ name: 'Writer', address: 'writer@example.org' }],
+      replyTo: [{ address: 'reply@example.org' }], messageId: '<test@example.org>' } };
+  const openedFolders = new Set();
+  let where = 'INBOX', transfers = 0, closes = 0, open = 0;
+  function present(path) { return path === where ? { ...message, uid: path === 'INBOX' ? 5 : 23 } : undefined; }
+  t.mock.method(ImapFlow.prototype, 'connect', async function () {
+    open++;
+    assert.equal(this.options.host, 'imap.example.org');
+    assert.equal(this.options.port, 993);
+    assert.equal(this.options.secure, true);
+    assert.equal(this.options.logger, false);
+    this.capabilities.set('MOVE', true);
+  });
+  t.mock.method(ImapFlow.prototype, 'close', function () { closes++; });
+  t.mock.method(ImapFlow.prototype, 'list', async options => {
+    assert.notEqual(options.listOnly, true, 'resolve special-use folders');
+    assert.equal(options.specialUseHints.archive, 'Personal/Archive');
+    return [{ path: 'INBOX', flags: new Set() }, { path: 'Personal/Archive', flags: new Set() },
+      { path: 'Deleted', specialUse: '\\Trash', flags: new Set() }];
+  });
+  t.mock.method(ImapFlow.prototype, 'mailboxOpen', async function (path, options) {
+    openedFolders.add(path);
+    this.context = { path, options };
+    return { exists: present(path) ? 1 : 0, uidValidity: uidValidity[path] };
+  });
+  t.mock.method(ImapFlow.prototype, 'fetch', async function* (range, query) {
+    assert.equal(this.context.options.readOnly, true);
+    assert.equal(range, '1:1');
+    assert.equal(query.envelope, true);
+    assert.equal(query.source, undefined);
+    yield present(this.context.path);
+  });
+  t.mock.method(ImapFlow.prototype, 'fetchOne', async function (uid, query, options) {
+    assert.equal(options.uid, true);
+    const row = present(this.context.path);
+    if (!row || row.uid !== Number(uid)) return false;
+    if (query.source) {
+      assert.equal(this.context.options.readOnly, true);
+      transfers++;
+    }
+    return row;
+  });
+  t.mock.method(ImapFlow.prototype, 'messageFlagsAdd', async function (id, added, options) {
+    assert.equal(this.context.options.readOnly, false);
+    assert.equal(options.uid, true);
+    assert.equal(Number(id), present(this.context.path).uid);
+    added.forEach(flag => flags.add(flag));
+    return true;
+  });
+  t.mock.method(ImapFlow.prototype, 'messageMove', async function (id, target, options) {
+    assert.equal(this.context.path, where);
+    assert.equal(this.context.options.readOnly, false);
+    assert.equal(options.uid, true);
+    assert.equal(target, 'Personal/Archive');
+    where = target;
+    return { uidValidity: uidValidity[target], uidMap: new Map([[Number(id), 23]]) };
+  });
+  const config = { ...env, ...smtpEnv, IMAP_ARCHIVE: 'Personal/Archive' };
+  const visit = (path, method, data, override = {}) => call(path, method, data, { cookie }, { ...config, ...override });
+  const imapMessage = async () => {
+    const response = await visit('mail/messages');
+    assert.equal(response.status, 200);
+    const row = (await response.json()).find(mail => mail.id.startsWith('imap.'));
+    assert.ok(row, 'the merged mailbox contains the IMAP message');
+    return row;
+  };
+  const inbox = await imapMessage(), location = `mail/messages/${inbox.id}`;
+  assert.deepEqual([...openedFolders], ['INBOX', 'Personal/Archive', 'Deleted']);
+  assert.match(inbox.id, /^imap\.inbox\.[a-f0-9]{24}\.42\.5$/);
+  assert.equal(inbox.subject, 'Notes');
+  assert.equal(inbox.body, '');
+  assert.equal(inbox.bodyPending, true);
+  assert.equal(inbox.unread, true);
+  assert.equal(transfers, 0);
+  assert.deepEqual(await (await visit(location)).json(), { body: 'Hello & good day' });
+  assert.equal(flags.size, 0, 'a read-only body request does not change server flags');
+  assert.equal((await visit(location, 'GET', null, { IMAP_USER: 'other@example.org' })).status, 404);
+  uidValidity.INBOX = 43n;
+  assert.equal((await visit(location)).status, 404);
+  uidValidity.INBOX = 42n;
+  const attachment = await visit(`admin/original/${inbox.id}`);
+  assert.match(attachment.headers.get('Content-Disposition'), /^attachment/);
+  assert.deepEqual(Buffer.from(await attachment.arrayBuffer()), raw);
+  assert.equal(transfers, 2);
+  assert.equal((await visit(location, 'PATCH', { unread: false, starred: true, draft: 'Draft' })).status, 204);
+  assert.deepEqual([...flags], ['\\Seen', '\\Flagged']);
+  assert.equal((await imapMessage()).draft, 'Draft');
+  assert.equal((await visit(location, 'PATCH', { folder: 'archive' })).status, 204);
+  const archived = await imapMessage();
+  assert.match(archived.id, /^imap\.archive\.[a-f0-9]{24}\.9\.23$/);
+  assert.equal(archived.folder, 'archive');
+  assert.equal(archived.draft, 'Draft');
+  assert.equal(archived.starred, true);
+  const sent = [];
+  t.mock.method(nodemailer, 'createTransport', options => {
+    assert.equal(options.secure, true);
+    return { async sendMail(data) { sent.push(data); }, close() {} };
+  });
+  assert.equal((await visit('mail/messages/' + archived.id + '/reply', 'POST', { text: 'Reply' })).status, 204);
+  assert.deepEqual(sent, [{ to: 'reply@example.org', from: 'owner@example.org', subject: 'Re: Notes', text: 'Reply',
+    inReplyTo: '<test@example.org>', references: '<test@example.org>' }]);
+  assert.equal((await imapMessage()).draft, '');
+  assert.equal(closes, open);
+});
+
+test('compose sends plain text only, validates addresses and subjects, and requires SMTP TLS', async t => {
+  const sent = [];
+  let failed = false, closed = 0;
+  const setup = t.mock.method(nodemailer, 'createTransport', options => ({
+    async sendMail(message) {
+      if (failed) throw new Error('Internal mail-service diagnostics test value');
+      sent.push(message);
+    }, close() { closed++; },
+  }));
+  const use = (data, override) => call('mail/compose', 'POST', data, { cookie }, { ...env, ...smtpEnv, ...override });
+  const message = { to: 'recipient@example.org', subject: '问候', text: '你好\n来自 ANeko Home' };
+  for (const patch of [{ to: 'a@example.org,b@example.org' }, { to: 'Name <a@example.org>' }, { subject: 'two\nlines' }, { text: ' ' }]) {
+    assert.equal((await use({ ...message, ...patch })).status, 400);
+  }
+  assert.equal(setup.mock.callCount(), 0);
+  assert.equal((await use({ ...message, html: '<img>', attachments: [{ path: 'no' }] })).status, 204);
+  assert.deepEqual(sent, [{ ...message, from: 'owner@example.org' }]);
+  const [tls] = setup.mock.calls[0].arguments;
+  assert.equal(tls.port, 465);
+  assert.equal(tls.secure, true);
+  assert.deepEqual(tls.auth, { user: imapEnv.IMAP_USER, pass: imapEnv.IMAP_PASSWORD });
+  assert.equal(tls.tls.rejectUnauthorized, true);
+  assert.equal(tls.disableFileAccess && tls.disableUrlAccess, true);
+  failed = true;
+  const outcome = await use(message, { SMTP_PORT: '587', SMTP_USER: 'relay@example.org', SMTP_PASSWORD: 'relay-test' });
+  const [starttls] = setup.mock.calls[1].arguments;
+  assert.equal(starttls.secure, false);
+  assert.equal(starttls.requireTLS, true);
+  assert.equal(starttls.auth.user, 'relay@example.org');
+  assert.equal(outcome.status, 502);
+  assert.match((await outcome.json()).error, /避免重复发送/);
+  assert.equal(closed, 2);
 });

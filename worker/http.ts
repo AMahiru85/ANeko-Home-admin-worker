@@ -13,7 +13,18 @@ export type Bindings = {
   SITE_ORIGIN?: string;
   MAIL_TO?: string;
   MAIL_FROM?: string;
+  MAIL_CONFIG_KEY?: string;
   EMAIL?: SendEmail;
+  IMAP_HOST?: string;
+  IMAP_PORT?: string;
+  IMAP_USER?: string;
+  IMAP_PASSWORD?: string;
+  IMAP_ARCHIVE?: string;
+  IMAP_TRASH?: string;
+  SMTP_HOST?: string;
+  SMTP_PORT?: string;
+  SMTP_USER?: string;
+  SMTP_PASSWORD?: string;
 };
 export type ApiEnv = { Bindings: Bindings; Variables: { db: D1Database; session: string; url: URL } };
 export type ApiContext = Context<ApiEnv>;

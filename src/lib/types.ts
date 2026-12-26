@@ -30,5 +30,17 @@ export type PendingUpload = FileDetails & {
 export type MailItem = {
   id: string; sender: string; address: string; date: string; subject: string; body: string;
   folder: 'inbox' | 'archive' | 'trash'; unread: boolean; starred: boolean; draft: string;
+  bodyPending?: boolean;
 };
 export type MailPatch = Partial<Pick<MailItem, 'folder' | 'unread' | 'starred' | 'draft'>>;
+
+export type MailSettingsFields = {
+  imapHost: string; imapPort: string; imapUser: string; archiveFolder: string; trashFolder: string;
+  smtpHost: string; smtpPort: string; smtpUser: string; from: string;
+};
+export type MailSettingsView = {
+  fields: MailSettingsFields;
+  source: 'worker' | 'admin';
+  state: 'ready' | 'needs-key' | 'locked';
+  hasImapPassword: boolean; hasSmtpPassword: boolean; canSend: boolean;
+};

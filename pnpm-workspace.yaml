@@ -6,6 +6,7 @@ minimumReleaseAgeExclude:
   - astro@7.4.12
   - '@astrojs/vue-renderer@0.1.2'
   - '@astrojs/vue@7.1.6'
+  - nodemailer@11.4.0
 allowBuilds:
   esbuild: true
   workerd: true

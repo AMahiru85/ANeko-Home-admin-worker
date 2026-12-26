@@ -9,7 +9,8 @@
     "directory": "./dist",
     "run_worker_first": ["/api/*"]
   },
-  // Optional: enable Email Sending and set MAIL_FROM before enabling this binding.
+  // Add MAIL_CONFIG_KEY as a Worker secret and configure IMAP/SMTP in /admin/ (see docs/mail.md).
+  // Legacy alternative: enable Email Sending and set MAIL_FROM before enabling this binding.
   // "send_email": [{ "name": "EMAIL" }],
   // DB, BUCKET and variables are managed in the dashboard. This list replaces
   // Wrangler's default keep_bindings, so it must include secret types too.
