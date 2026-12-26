@@ -2,10 +2,10 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { sign } from 'hono/jwt';
 import { getPlatformProxy, unstable_readConfig } from 'wrangler';
-import { MAX_DRIVE_BYTES, PART_BYTES } from '../src/lib/types.ts';
+import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES } from '../src/lib/types.ts';
 
 // Match Wrangler's SQL text modules when running the Worker directly in Node.
 const hooks = registerHooks({
@@ -184,7 +184,7 @@ test('concurrent first admin visits initialize D1 without granting access', asyn
   const { results } = await bindings.DB.prepare(`SELECT name FROM sqlite_schema
     WHERE name NOT GLOB '_*' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all();
   assert.deepEqual(results.map(row => row.name), [
-    'drive_parts', 'drive_uploads', 'files', 'files_by_kind', 'messages', 'messages_by_date', 'posts', 'posts_by_date', 'sessions',
+    'drive_parts', 'drive_upload_sizes', 'drive_uploads', 'files', 'files_by_kind', 'messages', 'messages_by_date', 'posts', 'posts_by_date', 'sessions',
   ]);
   assert.deepEqual(await (await posts()).json(), []);
   const session = await call('session', 'POST', { key }, {}, bindings);
@@ -385,14 +385,14 @@ test('JSON size limit does not apply to streamed file uploads', async () => {
 
 const uploadMeta = { kind: 'drive', bytes: PART_BYTES + 7, name: '分片.zip', folder: '大文件', published: true, fingerprint: '1'.repeat(64) };
 
-test('only admins can manage multipart uploads, and only drive files above 96 MiB qualify', async () => {
+test('only admins can manage multipart uploads, with validated drive metadata and layout', async () => {
   for (const [path, method] of [['', 'GET'], ['', 'POST'], ['/a/1', 'PUT'], ['/a/complete', 'POST'], ['/a', 'DELETE']]) {
     assert.equal((await call('admin/uploads' + path, method)).status, 401);
     assert.equal((await admin('admin/uploads' + path, method, null, { Origin: frontend })).status, 403);
   }
   const start = data => admin('admin/uploads', 'POST', { ...uploadMeta, ...data });
   for (const invalid of [{ kind: 'gallery' }, { name: '  ' }, { folder: 'a/b' }, { published: 1 },
-    { fingerprint: '' }, { bytes: PART_BYTES }, { bytes: PART_BYTES + .5 }]) {
+    { fingerprint: '' }, { bytes: PART_BYTES }, { bytes: PART_BYTES + .5 }, { compact: 1 }, { compact: true, bytes: SMALL_PART_BYTES }]) {
     assert.equal((await start(invalid)).status, 400);
   }
   assert.equal((await start({ bytes: MAX_DRIVE_BYTES + 1 })).status, 413);
@@ -404,8 +404,9 @@ test('partial uploads are resumable, private, ordered by the server, and cancell
   const start = () => admin('admin/uploads', 'POST', uploadMeta);
   const response = await start();
   assert.equal(response.status, 201);
-  const { id, parts } = await response.json();
+  const { id, parts, partSize } = await response.json();
   assert.deepEqual(parts, []);
+  assert.equal(partSize, PART_BYTES);
   const path = 'admin/uploads/' + id;
   const tail = Buffer.from('partial');
   for (const part of [0, 1, 3, 1.5, 'x']) assert.equal((await admin(path + '/' + part, 'PUT', tail)).status, 400);
@@ -413,7 +414,9 @@ test('partial uploads are resumable, private, ordered by the server, and cancell
   assert.equal((await admin(path + '/2', 'PUT', tail)).status, 204);
   assert.equal((await admin(path + '/2', 'PUT', tail)).status, 204);
   assert.equal((await admin(path + '/complete', 'POST')).status, 409);
-  assert.deepEqual(await (await start()).json(), { id, parts: [2] });
+  assert.deepEqual(await (await start()).json(), { id, parts: [2], partSize: PART_BYTES });
+  assert.deepEqual(await (await admin('admin/uploads', 'POST', { ...uploadMeta, compact: true })).json(),
+    { id, parts: [2], partSize: PART_BYTES });
   assert.equal((await admin('admin/uploads', 'POST', { ...uploadMeta, published: false })).status, 409);
   const { kind, ...fields } = uploadMeta;
   assert.deepEqual(await (await admin('admin/uploads')).json(), [{ ...fields, id, uploaded: tail.length }]);
@@ -432,8 +435,8 @@ test('partial uploads are resumable, private, ordered by the server, and cancell
 });
 
 // Produce full-size streams in bounded memory, including on CI.
-function putStream(bindings, path, size) {
-  const chunk = new Uint8Array(256 * 1024);
+function putStream(bindings, path, size, value = 0) {
+  const chunk = Buffer.alloc(256 * 1024, value);
   let left = size;
   const body = new ReadableStream({
     pull(controller) {
@@ -447,6 +450,69 @@ function putStream(bindings, path, size) {
     method: 'PUT', headers: { Origin: origin, cookie, 'Content-Length': String(size) }, duplex: 'half', body,
   }), bindings);
 }
+
+test('an empty upload switches layouts in place and R2 merges the smaller parts without changing any bytes', async t => {
+  const start = options => admin('admin/uploads', 'POST', { ...uploadMeta, ...options });
+  const { id } = await (await start()).json();
+  const path = `admin/uploads/${id}`, key = `files/${id}`;
+  t.after(async () => {
+    await admin(path, 'DELETE');
+    await admin(`admin/files/${id}`, 'DELETE');
+  });
+  const r2Id = () => env.DB.prepare('SELECT upload_id FROM drive_uploads WHERE id=?').bind(id).first('upload_id');
+  const old = await r2Id();
+  const compact = await start({ compact: true });
+  assert.equal(compact.status, 200);
+  assert.deepEqual(await compact.json(), { id, parts: [], partSize: SMALL_PART_BYTES });
+  assert.notEqual(await r2Id(), old);
+  await assert.rejects(proxy.env.BUCKET.resumeMultipartUpload(key, old).uploadPart(2, Buffer.from('partial')), /does not exist/);
+  assert.equal((await start()).status, 409, 'an older client cannot resume with the wrong layout');
+  assert.equal((await admin(path + '/2', 'PUT', Buffer.from('partial'))).status, 409);
+
+  const part = number => `${path}/${number}?partSize=${SMALL_PART_BYTES}`;
+  assert.equal((await putStream(env, part(2), SMALL_PART_BYTES, 2)).status, 204);
+  assert.equal((await admin(part(4), 'PUT', Buffer.alloc(7, 4))).status, 204);
+  const [pending] = await (await admin('admin/uploads')).json();
+  assert.equal(pending.uploaded, SMALL_PART_BYTES + 7);
+  assert.deepEqual(await (await start({ compact: false })).json(), { id, parts: [2, 4], partSize: SMALL_PART_BYTES });
+  assert.equal((await admin(path + '/complete', 'POST')).status, 409);
+  for (const number of [1, 3]) assert.equal((await putStream(env, part(number), SMALL_PART_BYTES, number)).status, 204);
+  assert.equal((await admin(path + '/complete', 'POST')).status, 201);
+  assert.equal(await env.DB.prepare('SELECT count(*) AS n FROM drive_upload_sizes WHERE upload=?').bind(id).first('n'), 0);
+
+  const expected = createHash('sha256');
+  for (const number of [1, 2, 3]) {
+    const chunk = Buffer.alloc(256 * 1024, number);
+    for (let offset = 0; offset < SMALL_PART_BYTES; offset += chunk.length) expected.update(chunk);
+  }
+  expected.update(Buffer.alloc(7, 4));
+  const download = await call(key);
+  assert.equal(download.status, 200);
+  assert.equal(Number(download.headers.get('Content-Length')), uploadMeta.bytes);
+  const actual = createHash('sha256');
+  for await (const chunk of download.body) actual.update(chunk);
+  assert.equal(actual.digest('hex'), expected.digest('hex'));
+});
+
+test('a late response from a replaced upload cannot be recorded in the new layout', async t => {
+  const start = () => admin('admin/uploads', 'POST', uploadMeta);
+  const { id } = await (await start()).json();
+  const path = `admin/uploads/${id}`;
+  t.after(() => admin(path, 'DELETE'));
+  const writing = Promise.withResolvers(), result = Promise.withResolvers();
+  const bindings = { ...env, BUCKET: { ...env.BUCKET, resumeMultipartUpload: () => ({
+    uploadPart() { writing.resolve(); return result.promise; },
+  }) } };
+  const late = call(path + '/2', 'PUT', Buffer.from('partial'), { cookie }, bindings);
+  await writing.promise;
+  try {
+    const response = await admin('admin/uploads', 'POST', { ...uploadMeta, compact: true });
+    assert.deepEqual(await response.json(), { id, parts: [], partSize: SMALL_PART_BYTES });
+  } finally { result.resolve({ partNumber: 2, etag: 'discarded' }); }
+  assert.equal((await late).status, 409);
+  const [pending] = await (await admin('admin/uploads')).json();
+  assert.equal(pending.uploaded, 0);
+});
 
 test('streamed drive parts merge in order and finalization recovers without repeating the R2 merge', async t => {
   const uploaded = [];

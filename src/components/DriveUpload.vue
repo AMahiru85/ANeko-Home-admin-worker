@@ -4,7 +4,7 @@ import { CloudUpload, FileUp, Pause, Play, Plus, X } from '@lucide/vue';
 import { get } from '../lib/api';
 import { cancelUpload, fingerprint, finishUpload, formatBytes, uploadError, uploadPath, validateDriveFile } from '../lib/drive';
 import { saveFile } from '../lib/files';
-import { PART_BYTES, type FileDetails, type PendingUpload } from '../lib/types';
+import { SMALL_PART_BYTES, type FileDetails, type PendingUpload } from '../lib/types';
 import EditorHeader from './EditorHeader.vue';
 
 type QueueEntry = {
@@ -60,6 +60,7 @@ const eta = computed(() => {
 });
 
 const lifetime = new AbortController();
+const network = { compact: false }; // Reuse a working upload mode for the rest of the batch.
 let transfer: AbortController | undefined, batch: Promise<void> | undefined;
 let expected: PendingUpload | undefined;
 let nextKey = 0, changed = false;
@@ -112,7 +113,7 @@ async function add(selection?: FileList | null, task?: PendingUpload) {
     for (const file of files) {
       try {
         validateDriveFile(file);
-        const source = file.size > PART_BYTES ? await fingerprint(file) : '';
+        const source = file.size > SMALL_PART_BYTES ? await fingerprint(file) : '';
         if (lifetime.signal.aborted) return;
         if (task && source === task.fingerprint) matched = true;
         if (source && knownSources.has(source)) {
@@ -197,11 +198,12 @@ async function upload(entry: QueueEntry) {
       await finishUpload(entry.task.id);
     } else {
       await saveFile('drive', { id: '', name, folder, published: visible }, entry.file, {
-        signal, fingerprint: entry.source,
+        signal, fingerprint: entry.source, network,
         started(id) {
           entry.task = { id, name, folder, published: visible };
           stage.value = 'sending';
           start = performance.now();
+          base = undefined;
           if (pauseRequested.value) controller.abort();
         },
         progress(loaded, confirmed) {
@@ -229,7 +231,6 @@ async function upload(entry: QueueEntry) {
 }
 
 async function run() {
-  // Each large file already sends several requests in parallel.
   for (const entry of entries.value) {
     if (pauseRequested.value || lifetime.signal.aborted) break;
     if (!entry.done) await upload(entry);

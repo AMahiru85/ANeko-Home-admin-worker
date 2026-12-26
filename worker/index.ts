@@ -72,7 +72,7 @@ async function adminSummary(c: ApiContext) {
 app.notFound(c => c.json({ error: 'Not found' }, 404));
 app.onError((error, c) => {
   if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
-  if (/no such table: (sessions|posts|files|messages|drive_uploads|drive_parts)\b/i.test(error.message)) {
+  if (/no such table: (sessions|posts|files|messages|drive_uploads|drive_parts|drive_upload_sizes)\b/i.test(error.message)) {
     return c.json({ error: 'D1 数据表尚未初始化，请先打开管理后台' }, 503);
   }
   console.error('Worker request failed', error.name, error.message);

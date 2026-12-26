@@ -16,9 +16,13 @@ export type StoredFile = FileDetails & {
 };
 
 export const PART_BYTES = 96 * 1024 * 1024;
-export const MAX_DRIVE_BYTES = PART_BYTES * 10_000;
-export const partCount = (bytes: number) => Math.ceil(bytes / PART_BYTES);
-export const partBytes = (bytes: number, part: number) => Math.min(PART_BYTES, bytes - (part - 1) * PART_BYTES);
+export const SMALL_PART_BYTES = 32 * 1024 * 1024;
+const MAX_PARTS = 10_000;
+export const MAX_DRIVE_BYTES = PART_BYTES * MAX_PARTS;
+export const smallPartSize = (bytes: number) => Math.max(SMALL_PART_BYTES, Math.ceil(bytes / MAX_PARTS));
+export const partCount = (bytes: number, size = PART_BYTES) => Math.ceil(bytes / size);
+export const partBytes = (bytes: number, part: number, size = PART_BYTES) => Math.min(size, bytes - (part - 1) * size);
+export type UploadPlan = { id: string; parts: number[]; partSize: number };
 export type PendingUpload = FileDetails & {
   bytes: number; fingerprint: string; uploaded: number;
 };
