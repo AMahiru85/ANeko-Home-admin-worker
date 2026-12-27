@@ -153,7 +153,7 @@ function removeCurrent() {
     <form v-if="current" class="editor file-form" @submit.prevent="save()">
       <EditorHeader :busy="busy" :title="gallery ? '编辑图片' : '编辑文件'" @close="editor?.close()" />
       <label>{{ gallery ? '标题' : '文件名' }}
-        <input v-model="current.name" required maxlength="200">
+        <input v-model="current.name" :placeholder="gallery ? '照片标题' : '文件名'" required maxlength="200">
       </label>
       <label>{{ gallery ? '分类' : '文件夹' }}
         <input v-model="current.folder" list="folders" :placeholder="gallery ? '未分类' : '根目录'" :required="gallery" maxlength="80">

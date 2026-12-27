@@ -128,7 +128,7 @@ function save(remove = false) {
       <div class="properties">
         <label>日期<input type="date" v-model="post.date" required></label>
         <label>短地址<input v-model.trim="post.slug" placeholder="自动生成" :required="!!post.id" maxlength="100"></label>
-        <label>分类<input v-model="post.category" maxlength="48" required></label>
+        <label>分类<input v-model="post.category" placeholder="例如：随笔" maxlength="48" required></label>
       </div>
       <input class="headline" v-model="post.title" placeholder="文章标题" aria-label="文章标题" maxlength="180" required>
       <MarkdownEditor :key="importVersion" v-model="post.body" />

@@ -113,7 +113,8 @@ async function submit() {
             <img :src="p.preview" loading="lazy" decoding="async" alt="">
             <div class="fields">
               <label>标题<input required v-model="p.name" maxlength="200" :aria-label="`第 ${i + 1} 张标题`" placeholder="照片标题"></label>
-              <label>分类<input required v-model="p.folder" list="photo-folders" maxlength="80" :aria-label="`第 ${i + 1} 张分类`"></label>
+              <label>分类<input required v-model="p.folder" list="photo-folders" maxlength="80" placeholder="输入或选择分类"
+                :aria-label="`第 ${i + 1} 张分类`"></label>
             </div>
             <div class="options">
               <button type="button" :aria-pressed="p.published" :aria-label="`第 ${i + 1} 张公开`" @click="p.published = !p.published">

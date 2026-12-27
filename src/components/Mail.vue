@@ -165,9 +165,10 @@ async function update(patch: MailPatch, send = false) {
   <dialog ref="composer" aria-label="写邮件" @cancel="sending && $event.preventDefault()">
     <form class="editor compose" @submit.prevent="sendNew">
       <EditorHeader title="写邮件" :busy="sending" @close="composer?.close()" />
-      <label>收件人<input v-model.trim="compose.to" type="email" autocomplete="off" required maxlength="254" :readonly="sending" autofocus></label>
-      <label>主题<input v-model.trim="compose.subject" required maxlength="512" :readonly="sending"></label>
-      <label>正文<textarea v-model="compose.text" required maxlength="30000" rows="7" :readonly="sending" /></label>
+      <label>收件人<input v-model.trim="compose.to" type="email" placeholder="name@example.com"
+        autocomplete="off" required maxlength="254" :readonly="sending" autofocus></label>
+      <label>主题<input v-model.trim="compose.subject" placeholder="输入邮件主题" required maxlength="512" :readonly="sending"></label>
+      <label>正文<textarea v-model="compose.text" placeholder="写下邮件内容…" required maxlength="30000" rows="7" :readonly="sending" /></label>
       <p v-if="composeError" role="alert" class="error">{{ composeError }}</p>
       <footer><button class="primary" :disabled="!canSend || sending || !compose.text.trim()"><SendHorizontal />{{ sending ? '正在发送…' : '发送' }}</button></footer>
     </form>

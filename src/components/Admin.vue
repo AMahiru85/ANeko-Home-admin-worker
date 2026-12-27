@@ -90,7 +90,8 @@ onMounted(async () => {
     <div v-else-if="pending !== 'init'" class="gate">
       <form @submit.prevent="start('key')">
         <h1 class="brand"><img src="/admin/favicon.ico" alt="">ANeko Home</h1>
-        <label>管理密钥<input v-model.trim="key" type="password" :readonly="!!pending" autocomplete="current-password" autofocus required minlength="8" maxlength="256"></label>
+        <label>管理密钥<input v-model.trim="key" type="password" placeholder="输入管理密钥"
+          :readonly="!!pending" autocomplete="current-password" autofocus required minlength="8" maxlength="256"></label>
         <Turnstile ref="challenge" />
         <p class="error" v-if="error" role="alert">{{ error }}</p>
         <button class="primary" :disabled="!!pending || !challenge?.ready">{{ pending === 'key' ? '登录中' : '登录' }}<ArrowRight /></button>
