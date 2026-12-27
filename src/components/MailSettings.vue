@@ -65,7 +65,7 @@ async function save(reset = false) {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-label="邮箱设置" @cancel="saving && $event.preventDefault()" @close="clear">
+  <dialog ref="dialog" class="mail-settings-dialog" aria-label="邮箱设置" @cancel="saving && $event.preventDefault()" @close="clear">
     <form class="editor mail-settings" @submit.prevent="save()">
       <EditorHeader title="邮箱设置" :busy="saving" @close="dialog?.close()" />
       <p v-if="loading" class="hint" role="status">正在读取设置…</p>
@@ -134,7 +134,9 @@ summary { cursor: pointer; color: var(--prose) }
 footer .primary { margin-left: auto }
 .reset { color: var(--quiet); padding: 8px 0; font-size: 14px }
 @media (prefers-reduced-motion: no-preference) {
-  .protocols details[open] .extras { animation: rise .18s var(--ease) }
+  .mail-settings-dialog[open] { animation-duration: .5s }
+  .mail-settings-dialog[open]::backdrop { animation-duration: .32s }
+  .protocols details[open] .extras { animation: rise .3s var(--ease) }
 }
 @media (max-width: 640px) {
   .protocols, .extras { grid-template-columns: minmax(0, 1fr) }
