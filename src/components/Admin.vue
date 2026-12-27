@@ -72,7 +72,8 @@ onMounted(async () => {
             <component :is="icon" /><span>{{ label }}</span><small>{{ summary.counts[id] }}</small>
           </button>
         </div>
-        <a class="home-link" href="/" title="返回主页" aria-label="返回主页">
+        <a class="home-link" href="/" target="_blank" rel="noopener"
+          title="返回主页（在新标签页打开）" aria-label="返回主页（在新标签页打开）">
           <House /><span>返回主页</span>
         </a>
         <button class="logout" title="退出登录" aria-label="退出登录" :disabled="!!pending" @click="logout">
