@@ -34,7 +34,8 @@ button:disabled { opacity: .55; cursor: default }
 button:enabled:hover, a:hover { color: var(--ink) }
 a { text-decoration: none; color: inherit }
 :focus-visible { outline: 2px solid var(--quiet); outline-offset: 2px }
-::placeholder { color: var(--quiet) }
+::placeholder { color: var(--quiet); opacity: 1; transition: color .18s ease, opacity .18s ease }
+:is(input, textarea):focus::placeholder { color: var(--text); opacity: .82 }
 .lucide { flex: none; pointer-events: none; width: 18px; height: 18px; stroke-width: 1.5 }
 img { display: block; max-width: 100%; object-fit: cover }
 small, time, .state { font-size: 13px; color: var(--quiet) }
