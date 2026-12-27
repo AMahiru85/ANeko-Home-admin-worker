@@ -72,13 +72,15 @@ onMounted(async () => {
             <component :is="icon" /><span>{{ label }}</span><small>{{ summary.counts[id] }}</small>
           </button>
         </div>
-        <a class="home-link" href="/" target="_blank" rel="noopener"
-          title="返回主页（在新标签页打开）" aria-label="返回主页（在新标签页打开）">
-          <House /><span>返回主页</span>
-        </a>
-        <button class="logout" title="退出登录" aria-label="退出登录" :disabled="!!pending" @click="logout">
-          <LogOut /><span>退出登录</span>
-        </button>
+        <div class="nav-actions">
+          <a class="home-link" href="/" target="_blank" rel="noopener"
+            title="返回主页（在新标签页打开）" aria-label="返回主页（在新标签页打开）">
+            <House /><span>返回主页</span>
+          </a>
+          <button class="logout" title="退出登录" aria-label="退出登录" :disabled="!!pending" @click="logout">
+            <LogOut /><span>退出登录</span>
+          </button>
+        </div>
       </nav>
       <div class="workspace" :class="{ backward }">
         <Transition name="page">

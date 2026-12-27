@@ -47,20 +47,21 @@ h1 { font-size: 28px; white-space: nowrap }
 h2, h3 { font-size: 19px; overflow-wrap: anywhere }
 header, h2, footer, .filters, .actions, .line { display: flex; align-items: center; justify-content: space-between; gap: 14px }
 .shell { --top: 52px; display: grid; grid-template-columns: 224px minmax(0,1fr); max-width: 1520px; margin: auto; min-height: 100svh }
-nav { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; padding: var(--top) 12px 32px 32px; gap: 36px; overflow-y: auto }
+nav { --size: 48px; --gap: 6px; position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; padding: var(--top) 12px 32px 32px; gap: 36px; overflow-y: auto }
 .brand { display: flex; align-items: center; color: var(--ink); font-size: 24px; font-size-adjust: none; padding: 0 14px; gap: 12px; min-height: 44px }
 .brand img { width: 32px; height: 32px; border-radius: 50% }
-.sections { --size: 48px; --gap: 6px; position: relative; isolation: isolate; display: flex; flex-direction: column; gap: var(--gap); color: var(--prose) }
+.sections, .nav-actions { display: flex; flex-direction: column; gap: var(--gap) }
+.sections { position: relative; isolation: isolate; color: var(--prose) }
+.nav-actions { flex: none; margin-top: auto }
 .sections::before {
   content: ''; position: absolute; inset: 0 0 auto; height: var(--size); background: var(--surface); border-radius: var(--radius);
   z-index: -1; transform: translateY(calc(var(--active) * (100% + var(--gap)))); transition: transform .38s var(--ease);
 }
-.sections button, .logout, .home-link { height: var(--size, 48px); flex: none; padding: 0 16px; gap: 13px }
+.sections button, .logout, .home-link { height: var(--size); flex: none; padding: 0 16px; gap: 13px }
 .sections button:not([aria-current=true]):hover, .logout:hover, .home-link:hover, .items button:hover { background: var(--hover) }
 .sections button[aria-current=true] { color: var(--ink) }
 .sections small { margin-left: auto }
 .home-link, .logout { color: var(--quiet) }
-.home-link { margin-top: auto }
 .workspace { min-width: 0; position: relative; overflow: clip; --step: 22px }
 .workspace.backward { --step: -22px }
 main { width: 100%; max-width: 1060px; margin: 0 auto; padding: var(--top) 7% 68px; min-width: 0 }
@@ -180,10 +181,11 @@ footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left
 @media (max-width: 800px) {
   :root { --radius: 13px; --dialog-radius: 24px }
   .shell { display: block; padding: 0 5% }
-  nav { position: static; flex-direction: row; justify-content: space-between; align-items: center; padding: 0; gap: 0; height: 76px }
-  .sections { --gap: 4px; --size: 40px; flex-direction: row }
+  nav { --size: clamp(38px, 12vw, 40px); --gap: 4px; position: static; flex-direction: row; justify-content: space-between; align-items: center; padding: 0; gap: 0; height: 76px }
+  .sections, .nav-actions { flex-direction: row }
+  .nav-actions { margin-top: 0 }
   .sections::before { width: var(--size); transform: translateX(calc(var(--active) * (100% + var(--gap)))) }
-  .sections button, .logout, .home-link { width: var(--size, 40px); justify-content: center; padding: 0; margin: 0 }
+  .sections button, .logout, .home-link { width: var(--size); justify-content: center; padding: 0 }
   .sections span, .sections small, .logout span, .home-link span { display: none }
   .brand { font-size: 20px; padding: 0; gap: 7px }
   .brand img { width: 26px; height: 26px }
