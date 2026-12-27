@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { NotebookPen, Images, FolderClosed, Inbox, LogOut, ArrowRight, Cloud } from '@lucide/vue';
+import { NotebookPen, Images, FolderClosed, Inbox, LogOut, ArrowRight, Cloud, House } from '@lucide/vue';
 import { errorMessage, get, signInWithAccess, summary, write } from '../lib/api';
 import type { Summary } from '../lib/types';
 import Posts from './Posts.vue';
@@ -67,6 +67,9 @@ onMounted(async () => {
     <div v-if="summary" class="shell">
       <nav aria-label="内容管理">
         <button class="brand" title="返回博客" @click="go(0)"><img src="/admin/favicon.ico" alt=""><span>ANeko</span></button>
+        <a class="home-link" href="/" title="返回主页" aria-label="返回主页">
+          <House /><span>返回主页</span>
+        </a>
         <div class="sections" :style="{ '--active': active }">
           <button v-for="([id, label, icon], index) in sections" :key="id" :aria-label="label" :title="label" :aria-current="section === id" @click="go(index)">
             <component :is="icon" /><span>{{ label }}</span><small>{{ summary.counts[id] }}</small>

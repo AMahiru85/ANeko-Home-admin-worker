@@ -55,11 +55,12 @@ nav { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: c
   content: ''; position: absolute; inset: 0 0 auto; height: var(--size); background: var(--surface); border-radius: var(--radius);
   z-index: -1; transform: translateY(calc(var(--active) * (100% + var(--gap)))); transition: transform .38s var(--ease);
 }
-.sections button, .logout { height: var(--size, 48px); flex: none; padding: 0 16px; gap: 13px }
-.sections button:not([aria-current=true]):hover, .logout:hover, .items button:hover { background: var(--hover) }
+.sections button, .logout, .home-link { height: var(--size, 48px); flex: none; padding: 0 16px; gap: 13px }
+.sections button:not([aria-current=true]):hover, .logout:hover, .home-link:hover, .items button:hover { background: var(--hover) }
 .sections button[aria-current=true] { color: var(--ink) }
 .sections small { margin-left: auto }
-.logout { margin-top: auto; color: var(--quiet) }
+.home-link, .logout { color: var(--quiet) }
+.logout { margin-top: auto }
 .workspace { min-width: 0; position: relative; overflow: clip; --step: 22px }
 .workspace.backward { --step: -22px }
 main { width: 100%; max-width: 1060px; margin: 0 auto; padding: var(--top) 7% 68px; min-width: 0 }
@@ -182,8 +183,8 @@ footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left
   nav { position: static; flex-direction: row; justify-content: space-between; align-items: center; padding: 0; gap: 0; height: 76px }
   .sections { --gap: 4px; --size: 40px; flex-direction: row }
   .sections::before { width: var(--size); transform: translateX(calc(var(--active) * (100% + var(--gap)))) }
-  .sections button, .logout { width: var(--size, 40px); justify-content: center; padding: 0; margin: 0 }
-  .sections span, .sections small, .logout span { display: none }
+  .sections button, .logout, .home-link { width: var(--size, 40px); justify-content: center; padding: 0; margin: 0 }
+  .sections span, .sections small, .logout span, .home-link span { display: none }
   .brand { font-size: 20px; padding: 0; gap: 7px }
   .brand img { width: 26px; height: 26px }
   .workspace { margin-inline: -5vw; padding-inline: 5vw }
