@@ -8,12 +8,17 @@ import EditorHeader from './EditorHeader.vue';
 const emit = defineEmits<{ saved: [canSend: boolean, reset: boolean] }>();
 const endpoint = 'admin/mail/settings';
 const dialog = ref<HTMLDialogElement>();
+const closing = ref(false);
 const profile = ref<MailSettingsView>(), fields = ref<MailSettingsFields>();
 const imapPassword = ref(''), smtpPassword = ref(''), reusePassword = ref(true);
 const loading = ref(false), saving = ref(false), problem = ref('');
 const reuseImap = computed(() => !!fields.value?.imapHost && reusePassword.value);
 let request: AbortController | undefined;
-onScopeDispose(() => request?.abort());
+let closeTimer: ReturnType<typeof setTimeout> | undefined;
+onScopeDispose(() => {
+  request?.abort();
+  if (closeTimer) clearTimeout(closeTimer);
+});
 
 async function load() {
   request?.abort();
@@ -36,8 +41,30 @@ function clear() {
   imapPassword.value = smtpPassword.value = '';
 }
 
+function closeSettings() {
+  if (!dialog.value?.open || closing.value) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    dialog.value.close();
+    return;
+  }
+  closing.value = true;
+  closeTimer = setTimeout(() => {
+    dialog.value?.close();
+    closing.value = false;
+    closeTimer = undefined;
+  }, 180);
+}
+
+function cancel(event: Event) {
+  event.preventDefault();
+  if (!saving.value) closeSettings();
+}
+
 function open() {
   if (!dialog.value || dialog.value.open) return;
+  if (closeTimer) clearTimeout(closeTimer);
+  closeTimer = undefined;
+  closing.value = false;
   profile.value = fields.value = undefined;
   dialog.value.showModal();
   void load();
@@ -56,7 +83,7 @@ async function save(reset = false) {
         smtpPassword: reuseImap.value ? null : smtpPassword.value }, signal);
     if (signal.aborted) return;
     imapPassword.value = smtpPassword.value = '';
-    dialog.value?.close();
+    closeSettings();
     emit('saved', result.canSend, reset);
   } catch (err) {
     if (!signal.aborted) problem.value = errorMessage(err);
@@ -65,9 +92,10 @@ async function save(reset = false) {
 </script>
 
 <template>
-  <dialog ref="dialog" aria-label="邮箱设置" @cancel="saving && $event.preventDefault()" @close="clear">
+  <dialog ref="dialog" class="mail-settings-dialog" :class="{ 'is-closing': closing }"
+    aria-label="邮箱设置" @cancel="cancel" @close="clear">
     <form class="editor mail-settings" @submit.prevent="save()">
-      <EditorHeader title="邮箱设置" :busy="saving" @close="dialog?.close()" />
+      <EditorHeader title="邮箱设置" :busy="saving" @close="closeSettings" />
       <p v-if="loading" class="hint" role="status">正在读取设置…</p>
       <template v-else-if="profile && fields">
         <p v-if="profile.state === 'needs-key'" class="hint">请先给后台 Worker 添加机密 <code>MAIL_CONFIG_KEY</code>，然后重新检查。邮箱授权码不用填到 Worker 里。</p>
@@ -133,6 +161,24 @@ summary { cursor: pointer; color: var(--prose) }
 .extras { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px }
 footer .primary { margin-left: auto }
 .reset { color: var(--quiet); padding: 8px 0; font-size: 14px }
+@media (prefers-reduced-motion: no-preference) {
+  .mail-settings-dialog[open] .mail-settings > .hint,
+  .mail-settings-dialog[open] .protocols > section,
+  .mail-settings-dialog[open] .protocols > details,
+  .mail-settings-dialog[open] .mail-settings > footer {
+    animation: mail-settings-rise .34s var(--ease) both;
+  }
+  .mail-settings-dialog[open] .mail-settings > .hint { animation-delay: 35ms }
+  .mail-settings-dialog[open] .protocols > section:nth-of-type(2) { animation-delay: 70ms }
+  .mail-settings-dialog[open] .protocols > details { animation-delay: 105ms }
+  .mail-settings-dialog[open] .mail-settings > footer { animation-delay: 140ms }
+  .mail-settings-dialog.is-closing { animation: mail-settings-close .18s ease-in both }
+  .mail-settings-dialog.is-closing::backdrop { animation: mail-settings-backdrop-close .18s ease-in both }
+  .protocols details[open] .extras { animation: mail-settings-rise .22s var(--ease) both }
+}
+@keyframes mail-settings-rise { from { opacity: 0; translate: 0 9px } }
+@keyframes mail-settings-close { to { opacity: 0; translate: 0 8px; scale: .985 } }
+@keyframes mail-settings-backdrop-close { to { opacity: 0 } }
 @media (max-width: 640px) {
   .protocols, .extras { grid-template-columns: minmax(0, 1fr) }
 }
