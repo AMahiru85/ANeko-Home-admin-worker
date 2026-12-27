@@ -67,14 +67,14 @@ onMounted(async () => {
     <div v-if="summary" class="shell">
       <nav aria-label="内容管理">
         <button class="brand" title="返回博客" @click="go(0)"><img src="/admin/favicon.ico" alt=""><span>ANeko</span></button>
-        <a class="home-link" href="/" title="返回主页" aria-label="返回主页">
-          <House /><span>返回主页</span>
-        </a>
         <div class="sections" :style="{ '--active': active }">
           <button v-for="([id, label, icon], index) in sections" :key="id" :aria-label="label" :title="label" :aria-current="section === id" @click="go(index)">
             <component :is="icon" /><span>{{ label }}</span><small>{{ summary.counts[id] }}</small>
           </button>
         </div>
+        <a class="home-link" href="/" title="返回主页" aria-label="返回主页">
+          <House /><span>返回主页</span>
+        </a>
         <button class="logout" title="退出登录" aria-label="退出登录" :disabled="!!pending" @click="logout">
           <LogOut /><span>退出登录</span>
         </button>

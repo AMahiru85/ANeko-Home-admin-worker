@@ -60,7 +60,7 @@ nav { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: c
 .sections button[aria-current=true] { color: var(--ink) }
 .sections small { margin-left: auto }
 .home-link, .logout { color: var(--quiet) }
-.logout { margin-top: auto }
+.home-link { margin-top: auto }
 .workspace { min-width: 0; position: relative; overflow: clip; --step: 22px }
 .workspace.backward { --step: -22px }
 main { width: 100%; max-width: 1060px; margin: 0 auto; padding: var(--top) 7% 68px; min-width: 0 }
