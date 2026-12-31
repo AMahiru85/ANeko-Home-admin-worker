@@ -1,4 +1,4 @@
-import { POST_BODY_LIMIT, type Post } from './types.ts';
+import { POST_BODY_LIMIT, type Post } from '../../../shared/contracts.ts';
 
 export function newPost(): Post {
   return {

@@ -8,3 +8,6 @@
 # Keep Cloudflare Web Analytics from injecting a beacon into the admin page.
 /admin/
   Cache-Control: private, no-store, no-transform
+
+/admin/_astro/noto-sans-sc-*
+  Cache-Control: public, max-age=31536000, immutable

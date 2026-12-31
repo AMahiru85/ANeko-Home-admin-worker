@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue';
 import { CloudUpload, FileUp, Pause, Play, Plus, X } from '@lucide/vue';
-import { get } from '../lib/api';
-import { cancelUpload, fingerprint, finishUpload, formatBytes, uploadError, uploadPath, validateDriveFile } from '../lib/drive';
-import { saveFile } from '../lib/files';
-import { SMALL_PART_BYTES, type FileDetails, type PendingUpload } from '../lib/types';
-import EditorHeader from './EditorHeader.vue';
+import { get } from '../../lib/api';
+import { cancelUpload, fingerprint, finishUpload, formatBytes, uploadError, UPLOADS, validateDriveFile } from './uploads';
+import { saveFile } from './files';
+import { SMALL_PART_BYTES, type FileFields, type PendingUpload } from '../../../shared/contracts';
+import EditorHeader from '../../components/EditorHeader.vue';
 
 type QueueEntry = {
   key: number;
   file: File;
   name: string;
   source: string;
-  task?: FileDetails;
+  task?: FileFields;
   loaded: number;
   confirmed: number;
   done: boolean;
@@ -73,7 +73,7 @@ function percent(bytes: number, size: number) {
 onMounted(async () => {
   dialog.value?.showModal();
   try {
-    pending.value = await get<PendingUpload[]>(uploadPath, lifetime.signal);
+    pending.value = await get<PendingUpload[]>(UPLOADS, lifetime.signal);
   } catch (err) {
     if (!lifetime.signal.aborted) problem.value = uploadError(err, '暂时无法查看未完成的上传');
   } finally {

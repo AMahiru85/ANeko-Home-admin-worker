@@ -1,7 +1,8 @@
 import { ref } from 'vue';
-import type { Summary } from './types';
+import type { Summary } from '../../shared/contracts';
 
 export const summary = ref<Summary | null>(null);
+export const apiUrl = (path: string) => '/api/' + path;
 
 export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : '请求失败';
@@ -13,29 +14,33 @@ function failure(status: number, message?: string) {
 }
 
 async function request(path: string, init: RequestInit) {
-  const response = await fetch('/api/' + path, { cache: 'no-store', ...init });
+  const response = await fetch(apiUrl(path), { cache: 'no-store', ...init });
   if (response.ok) return response;
   const result = await response.json().catch(() => null);
   init.signal?.throwIfAborted();
   throw failure(response.status, result?.error);
 }
 
-export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await request(path, { signal });
-  return response.json().catch(() => { throw new Error('返回的数据格式有误'); });
+async function readJson<T>(response: Response): Promise<T> {
+  try { return await response.json(); }
+  catch { throw new Error('返回的数据格式有误'); }
+}
+
+export async function get<T>(path: string, signal?: AbortSignal) {
+  return readJson<T>(await request(path, { signal }));
 }
 
 export async function signInWithAccess() {
   const response = await request('session/access', { method: 'POST' });
   const { state } = await response.json();
-  location.assign(`/api/session/access/callback?state=${encodeURIComponent(state)}`);
+  location.assign(apiUrl(`session/access/callback?state=${encodeURIComponent(state)}`));
 }
 
 export async function post<T>(path: string, data: object, signal?: AbortSignal): Promise<T> {
   const response = await request(path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal,
   });
-  return response.json().catch(() => { throw new Error('返回的数据格式有误'); });
+  return readJson<T>(response);
 }
 
 type Transfer = { signal: AbortSignal; progress: (loaded: number) => void };
@@ -46,7 +51,7 @@ function sendBlob(path: string, method: string, headers: Record<string, string>,
     signal.throwIfAborted();
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
-    xhr.open(method, '/api/' + path);
+    xhr.open(method, apiUrl(path));
     xhr.responseType = 'json';
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = event => progress(event.loaded);

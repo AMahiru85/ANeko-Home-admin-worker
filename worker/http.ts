@@ -48,7 +48,7 @@ export function text(value: unknown, length: number, optional = false) {
 
 export function flag(value: unknown) {
   check(typeof value === 'boolean');
-  return Number(value);
+  return value ? 1 : 0;
 }
 
 export const jsonLimit = bodyLimit({

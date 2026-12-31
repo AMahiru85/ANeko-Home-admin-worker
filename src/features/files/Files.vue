@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { Check, CloudUpload, Download, File, ListChecks, LockKeyhole, Save, Trash2, X } from '@lucide/vue';
-import { deleteFile, preview, saveFile } from '../lib/files';
-import { formatBytes } from '../lib/drive';
-import { useEditableList } from '../lib/list';
-import type { FileDetails, FileKind, StoredFile } from '../lib/types';
-import Toolbar from './Toolbar.vue';
-import ListStatus from './ListStatus.vue';
-import EditorHeader from './EditorHeader.vue';
+import { deleteFile, FILES, fileUrl, preview, saveFile } from './files';
+import { formatBytes } from './uploads';
+import { useEditableList } from '../../lib/list';
+import type { FileFields, FileKind, StoredFile } from '../../../shared/contracts';
+import Toolbar from '../../components/Toolbar.vue';
+import ListStatus from '../../components/ListStatus.vue';
+import EditorHeader from '../../components/EditorHeader.vue';
 import PhotoBatch from './PhotoBatch.vue';
 import PhotoDelete from './PhotoDelete.vue';
 import DriveUpload from './DriveUpload.vue';
@@ -15,8 +15,8 @@ import DriveUpload from './DriveUpload.vue';
 const { kind } = defineProps<{ kind: FileKind }>();
 const gallery = kind === 'gallery';
 const { items, loading, error, reload, term, filter, reverse, matches, filtered,
-  editor, current, busy, problem, show, persist } =
-  useEditableList<StoredFile, string, FileDetails>(kind, `admin/files?kind=${kind}`);
+  editor, current, busy, problem, show, persist, reset } =
+  useEditableList<StoredFile, string, FileFields>(kind, `${FILES}?kind=${kind}`);
 const folders = computed(() => [...new Set(items.value.map(item => item.folder))]);
 const filters = computed(() => [{ label: '全部', value: null }, ...folders.value.map(value => ({ value, label: value || '根目录' }))]);
 const collator = new Intl.Collator('zh', { numeric: true });
@@ -72,9 +72,7 @@ function closeBatch(changed: boolean) {
   driveUpload.value = false;
   if (!changed) return;
   checked.value = null;
-  filter.value = null;
-  term.value = '';
-  void reload();
+  void reset();
 }
 function closeDelete(failed?: string[]) {
   const targets = deleting.value;
@@ -140,7 +138,7 @@ function removeCurrent() {
       </dl>
       <footer>
         <button v-if="gallery" class="remove" aria-label="删除照片" :disabled="loading" @click="deleting = [selected]"><Trash2 />删除</button>
-        <a :href="`/api/admin/files/${selected.id}`" title="下载原件" aria-label="下载原件"><Download /></a>
+        <a :href="fileUrl(selected.id)" title="下载原件" aria-label="下载原件"><Download /></a>
         <button class="primary" @click="open(selected)">编辑</button>
       </footer>
       <dialog v-if="selected.width" ref="lightbox" @click="lightbox?.close()"><img loading="lazy" :src="preview(selected.id)" :alt="selected.name"></dialog>

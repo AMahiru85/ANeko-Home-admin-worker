@@ -1,7 +1,7 @@
 import { HTTPException } from 'hono/http-exception';
-import type { MailSettingsFields, MailSettingsView } from '../src/lib/types.ts';
-import { check, input, isRecord, text, type ApiContext } from './http.ts';
-import { canSendMail, emailAddress, mailHost, mailPort, type MailConfig } from './mail-config.ts';
+import type { MailSettingsFields, MailSettingsView } from '../../shared/contracts.ts';
+import { check, input, isRecord, text, type ApiContext } from '../http.ts';
+import { canSendMail, emailAddress, mailHost, mailPort, type MailConfig } from './config.ts';
 
 const encoder = new TextEncoder();
 const context = encoder.encode('aneko-mail-settings/v1');

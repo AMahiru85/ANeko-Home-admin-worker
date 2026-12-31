@@ -1,4 +1,4 @@
-import { check, type Bindings } from './http.ts';
+import { check, type Bindings } from '../http.ts';
 
 export type MailConfig = Pick<Bindings, 'EMAIL' | 'MAIL_FROM' |
   'IMAP_HOST' | 'IMAP_PORT' | 'IMAP_USER' | 'IMAP_PASSWORD' | 'IMAP_ARCHIVE' | 'IMAP_TRASH' |

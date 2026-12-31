@@ -1,16 +1,16 @@
 import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES, partBytes, partCount, smallPartSize,
-  type PendingUpload, type UploadPlan } from '../src/lib/types.ts';
-import { fileKey, fileRecord, metadata } from './files.ts';
-import { bucket, check, input, type ApiContext, type DbRow } from './http.ts';
+  type PendingUpload, type UploadPlan } from '../../shared/contracts.ts';
+import { fileKey, insertFile, fileFields } from './index.ts';
+import { bucket, check, input, type ApiContext, type DbRow } from '../http.ts';
 
 type Upload = Omit<DbRow<PendingUpload>, 'uploaded'> & {
   upload_id: string; state: 'open' | 'finishing' | 'cancelling'; part_bytes: number | null;
 };
 type UploadWithParts = Upload & { parts: string };
 
-const withSize = 'FROM drive_uploads AS task LEFT JOIN drive_upload_sizes AS size ON size.upload=task.id';
-const select = `SELECT task.*, size.part_bytes ${withSize}`;
-const find = (c: ApiContext) => c.get('db').prepare(`${select} WHERE task.id=?`)
+const UPLOAD_TABLE = 'FROM drive_uploads AS task LEFT JOIN drive_upload_sizes AS size ON size.upload=task.id';
+const UPLOAD_SELECT = `SELECT task.*, size.part_bytes ${UPLOAD_TABLE}`;
+const find = (c: ApiContext) => c.get('db').prepare(`${UPLOAD_SELECT} WHERE task.id=?`)
   .bind(c.req.param('id')).first<Upload>();
 const resume = (c: ApiContext, task: Pick<Upload, 'id' | 'upload_id'>) => bucket(c).resumeMultipartUpload(fileKey(task.id), task.upload_id);
 const forget = (db: D1Database, id: string) => db.prepare('DELETE FROM drive_uploads WHERE id=?').bind(id);
@@ -30,7 +30,7 @@ export async function pendingUploads(c: ApiContext) {
   const { results } = await db.prepare(`SELECT task.id, task.name, task.folder, task.published, task.bytes, task.fingerprint,
     (SELECT coalesce(sum(min(coalesce(size.part_bytes, ?1), task.bytes - (part - 1) * coalesce(size.part_bytes, ?1))), 0)
       FROM drive_parts WHERE upload=task.id) AS uploaded
-    ${withSize} ORDER BY task.created DESC`).bind(PART_BYTES).all<DbRow<PendingUpload>>();
+    ${UPLOAD_TABLE} ORDER BY task.created DESC`).bind(PART_BYTES).all<DbRow<PendingUpload>>();
   return c.json(results.map(row => ({ ...row, published: !!row.published })));
 }
 
@@ -44,17 +44,17 @@ export async function startUpload(c: ApiContext) {
   check(compact === undefined || typeof compact === 'boolean');
   const partSize = compact ? smallPartSize(bytes) : PART_BYTES;
   check(bytes > partSize);
-  const fields = metadata(data, 'drive');
-  const findSource = () => db.prepare(`SELECT task.*, size.part_bytes,
+  const fields = fileFields(data, 'drive');
+  const findByFingerprint = () => db.prepare(`SELECT task.*, size.part_bytes,
       (SELECT json_group_array(part) FROM drive_parts WHERE upload=task.id) AS parts
-    ${withSize} WHERE task.fingerprint=?`).bind(fingerprint).first<UploadWithParts>();
+    ${UPLOAD_TABLE} WHERE task.fingerprint=?`).bind(fingerprint).first<UploadWithParts>();
   function describe(existing: UploadWithParts): UploadPlan {
     check(existing.state !== 'cancelling' && existing.bytes === bytes && existing.name === fields[0] &&
       existing.folder === fields[1] && existing.published === fields[2], 409, '已有同一文件的上传任务，请重新打开上传窗口');
     check(existing.part_bytes === null || compact !== undefined, 409, '请刷新后台后继续上传');
     return { id: existing.id, parts: JSON.parse(existing.parts), partSize: sizeOf(existing) };
   }
-  const task = await findSource();
+  const task = await findByFingerprint();
   if (task) {
     const plan = describe(task);
     if (partSize >= plan.partSize || plan.parts.length || task.state !== 'open') return c.json(plan);
@@ -82,7 +82,7 @@ export async function startUpload(c: ApiContext) {
   }
   if (!recorded) {
     await discard(upload);
-    const current = await findSource();
+    const current = await findByFingerprint();
     check(current, 409, stateChanged);
     return c.json(describe(current));
   }
@@ -151,7 +151,7 @@ export async function finishUpload(c: ApiContext) {
     }
   }
   check(object.size === bytes, 502, '文件大小不一致，未能保存');
-  const record = await fileRecord(c, id, 'drive', [task.name, task.folder, task.published], bytes);
+  const record = await insertFile(c, id, 'drive', [task.name, task.folder, task.published], bytes);
   await db.batch([record, forget(db, id)]);
   return c.json({ id }, 201);
 }

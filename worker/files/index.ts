@@ -1,14 +1,14 @@
 import { imageSize } from 'image-size';
-import { bucket, check, flag, input, isRecord, text, type ApiContext, type DbRow } from './http.ts';
-import { PART_BYTES, type FileKind, type StoredFile } from '../src/lib/types.ts';
+import { bucket as getBucket, check, flag, input, isRecord, text, type ApiContext, type DbRow } from '../http.ts';
+import { PART_BYTES, type FileKind, type StoredFile } from '../../shared/contracts.ts';
 
 type PublicFile = Pick<StoredFile, 'id' | 'name' | 'folder' | 'width' | 'height' | 'bytes'>;
 type Download = Pick<StoredFile, 'name' | 'width'> & { mime: string };
 
-const types = new Map([['jpg', 'image/jpeg'], ['png', 'image/png'], ['gif', 'image/gif'], ['webp', 'image/webp'], ['avif', 'image/avif']]);
+const MIME = new Map([['jpg', 'image/jpeg'], ['png', 'image/png'], ['gif', 'image/gif'], ['webp', 'image/webp'], ['avif', 'image/avif']]);
 export const fileKey = (id: string) => `files/${id}`;
 
-export function metadata(data: Record<string, unknown>, kind: FileKind) {
+export function fileFields(data: Record<string, unknown>, kind: FileKind) {
   const name = text(data.name, 200);
   const folder = text(data.folder ?? '', 80, kind === 'drive');
   check(!/[\x00-\x1f\\/]/.test(name + folder), 400, '名称不能包含斜杠或换行');
@@ -21,7 +21,7 @@ async function inspect(bucket: R2Bucket, id: string, size: number) {
   const header = new Uint8Array(await object.arrayBuffer());
   try {
     const { type, width, height, orientation } = imageSize(header);
-    const mime = type && types.get(type);
+    const mime = type && MIME.get(type);
     if (mime && width > 0 && height > 0) {
       return (orientation ?? 1) >= 5 ? [mime, height, width] : [mime, width, height];
     }
@@ -31,15 +31,15 @@ async function inspect(bucket: R2Bucket, id: string, size: number) {
   return ['application/octet-stream', null, null];
 }
 
-export async function fileRecord(c: ApiContext, id: string, kind: FileKind, fields: ReturnType<typeof metadata>, size: number) {
-  const info = await inspect(bucket(c), id, size);
+export async function insertFile(c: ApiContext, id: string, kind: FileKind, fields: ReturnType<typeof fileFields>, size: number) {
+  const info = await inspect(getBucket(c), id, size);
   check(kind === 'drive' || info[1], 415, '相册仅支持 JPEG、PNG、WebP、GIF 和 AVIF 图片');
   return c.get('db').prepare(`INSERT INTO files (id,kind,name,folder,published,bytes,mime,width,height,created)
     VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(id, kind, ...fields, size, ...info, Date.now());
 }
 
 export async function upload(c: ApiContext) {
-  const BUCKET = bucket(c);
+  const store = getBucket(c);
   const size = Number(c.req.header('Content-Length'));
   check(size > 0 && c.req.raw.body, 400, '请选择非空文件');
   check(size <= PART_BYTES, 413, '文件过大，请重新选择');
@@ -50,14 +50,14 @@ export async function upload(c: ApiContext) {
     check(false, 400, '文件信息无效');
   }
   check(isRecord(data) && (data.kind === 'gallery' || data.kind === 'drive'));
-  const fields = metadata(data, data.kind);
+  const fields = fileFields(data, data.kind);
   const id = crypto.randomUUID();
-  const object = await BUCKET.put(fileKey(id), c.req.raw.body);
+  const object = await store.put(fileKey(id), c.req.raw.body);
   check(object, 502, '文件上传失败');
   try {
-    await (await fileRecord(c, id, data.kind, fields, object.size)).run();
+    await (await insertFile(c, id, data.kind, fields, object.size)).run();
   } catch (error) {
-    await BUCKET.delete(fileKey(id));
+    await store.delete(fileKey(id));
     throw error;
   }
   return c.json({ id }, 201);
@@ -67,20 +67,20 @@ export async function editFile(c: ApiContext) {
   const id = c.req.param('id');
   const kind = await c.get('db').prepare('SELECT kind FROM files WHERE id=?').bind(id).first<FileKind>('kind');
   check(kind, 404, '文件不存在');
-  const fields = metadata(await input(c), kind);
+  const fields = fileFields(await input(c), kind);
   const result = await c.get('db').prepare('UPDATE files SET name=?, folder=?, published=? WHERE id=?')
     .bind(...fields, id).run();
   check(result.meta.changes, 404, '文件不存在');
   return c.body(null, 204);
 }
 
-export async function removeFile(c: ApiContext) {
+export async function deleteFile(c: ApiContext) {
   const id = c.req.param('id')!;
-  const BUCKET = bucket(c);
+  const store = getBucket(c);
   // Hide the entry before removing its object. A failed R2 delete remains retryable.
   const result = await c.get('db').prepare('UPDATE files SET published=0 WHERE id=?').bind(id).run();
   check(result.meta.changes, 404, '文件不存在');
-  await BUCKET.delete(fileKey(id));
+  await store.delete(fileKey(id));
   await c.get('db').prepare('DELETE FROM files WHERE id=?').bind(id).run();
   return c.body(null, 204);
 }
@@ -93,7 +93,7 @@ export function serveFile(admin: boolean) {
     check(row, 404, '文件不存在');
     const preview = c.req.query('preview') === '1';
     check(!preview || row.width, 404, '该文件没有预览');
-    const object = await bucket(c).get(fileKey(id));
+    const object = await getBucket(c).get(fileKey(id));
     check(object, 404, '原件不存在');
     const encoded = encodeURIComponent(row.name).replace(/['()*]/g, s => '%' + s.charCodeAt(0).toString(16));
     c.header('Content-Disposition', preview ? 'inline' : `attachment; filename*=UTF-8''${encoded}`);

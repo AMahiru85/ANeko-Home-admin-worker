@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref } from 'vue';
 import { CloudUpload, Eye, ImagePlus, LockKeyhole, Save, X } from '@lucide/vue';
-import { preview, savePhotos, type Photo } from '../lib/files';
-import type { StoredFile } from '../lib/types';
-import EditorHeader from './EditorHeader.vue';
+import { photoItem, savePhotos, type Photo } from './files';
+import type { StoredFile } from '../../../shared/contracts';
+import EditorHeader from '../../components/EditorHeader.vue';
 
 const { items, folders, folder } = defineProps<{ items: StoredFile[]; folders: string[]; folder: string }>();
 defineEmits<{ close: [changed: boolean] }>();
@@ -11,17 +11,17 @@ const dialog = ref<HTMLDialogElement>(), picker = ref<HTMLInputElement>();
 const uploading = !items.length;
 const title = uploading ? '上传照片' : '批量编辑';
 const originals = new Map(items.map(item => [item.id, item]));
-const photos = ref<Photo[]>(items.map(({ id, name, folder, published }) => ({ id, name, folder, published, preview: preview(id) })));
+const photos = ref<Photo[]>(items.map(photoItem));
 const busy = ref(false), processed = ref(0), saved = ref(0);
 const prefix = ref<string | null>(null);
 const pending = computed(() => photos.value.filter(p => {
   const original = originals.get(p.id);
   return !original || original.name !== p.name.trim() || original.folder !== p.folder.trim() || original.published !== p.published;
 }));
-const failures = computed(() => pending.value.filter(p => p.error).length);
+const errorCount = computed(() => pending.value.filter(p => p.error).length);
 const action = computed(() => {
   if (busy.value) return `${processed.value} / ${pending.value.length}`;
-  if (failures.value && failures.value === pending.value.length) return '重试';
+  if (errorCount.value && errorCount.value === pending.value.length) return '重试';
   return uploading ? '上传' : '保存修改';
 });
 
@@ -50,13 +50,13 @@ function add(files?: FileList | null) {
   const defaults = { folder: commonFolder.value || folder, published: visibility.value ?? false };
   for (const file of files) {
     const name = file.name.replace(/\.[^.]+$/, '').slice(0, 200);
-    photos.value.push({ id: '', file, name, ...defaults, preview: URL.createObjectURL(file) });
+    photos.value.push({ id: '', file, name, ...defaults, src: URL.createObjectURL(file) });
   }
   const input = picker.value;
   if (input) input.value = '';
 }
 function release(photo: Photo) {
-  if (photo.file) URL.revokeObjectURL(photo.preview);
+  if (photo.file) URL.revokeObjectURL(photo.src);
 }
 function remove(index: number) {
   release(photos.value[index]);
@@ -71,13 +71,13 @@ async function submit() {
   busy.value = true;
   processed.value = 0;
   const changes = pending.value;
-  const failed = await savePhotos(changes, () => processed.value++);
+  const failures = await savePhotos(changes, () => processed.value++);
   busy.value = false;
-  saved.value += changes.length - failed.length;
-  if (!failed.length) return dialog.value?.close();
+  saved.value += changes.length - failures.length;
+  if (!failures.length) return dialog.value?.close();
   // Never resubmit successful uploads when retrying a partial batch.
   for (const p of photos.value) if (!p.error) release(p);
-  photos.value = failed;
+  photos.value = failures;
 }
 </script>
 
@@ -109,8 +109,8 @@ async function submit() {
           </div>
         </div>
         <div class="queue" v-if="photos.length">
-          <div class="photo" v-for="(p, i) in photos" :key="p.preview">
-            <img :src="p.preview" loading="lazy" decoding="async" alt="">
+          <div class="photo" v-for="(p, i) in photos" :key="p.src">
+            <img :src="p.src" loading="lazy" decoding="async" alt="">
             <div class="fields">
               <label>标题<input required v-model="p.name" maxlength="200" :aria-label="`第 ${i + 1} 张标题`" placeholder="照片标题"></label>
               <label>分类<input required v-model="p.folder" list="photo-folders" maxlength="80" placeholder="输入或选择分类"
@@ -127,7 +127,7 @@ async function submit() {
         </div>
         <datalist id="photo-folders"><option v-for="name in folders" :key="name" :value="name" /></datalist>
       </fieldset>
-      <p class="error" role="status" v-if="!busy && failures">已成功 {{ saved }} 张，{{ failures }} 张失败。请检查后重试。</p>
+      <p class="error" role="status" v-if="!busy && errorCount">已成功 {{ saved }} 张，{{ errorCount }} 张失败。请检查后重试。</p>
       <footer v-if="photos.length">
         <button v-if="uploading" type="button" :disabled="busy" @click="picker?.click()"><ImagePlus />继续添加</button>
         <button class="primary" :disabled="busy || !pending.length || prefix !== null" aria-live="polite">

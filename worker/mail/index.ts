@@ -1,28 +1,30 @@
 import PostalMime from 'postal-mime';
 import nodemailer from 'nodemailer';
-import { bucket, check, flag, input, text, type ApiContext, type Bindings, type DbRow } from './http.ts';
-import type { MailItem, MailPatch } from '../src/lib/types.ts';
+import { bucket, check, flag, input, text, type ApiContext, type Bindings, type DbRow } from '../http.ts';
+import { MAIL_BODY_LIMIT, MAIL_RAW_LIMIT, MAIL_SUBJECT_LIMIT, MAIL_TEXT_LIMIT, type MailItem, type MailPatch } from '../../shared/contracts.ts';
 import { imapBody, imapOriginal, imapRecipient, isImapId, listImap, patchImap } from './imap.ts';
-import { canSendMail, emailAddress, smtpSettings, type MailConfig } from './mail-config.ts';
-import { effectiveMailConfig, mailCanSend } from './mail-settings.ts';
+import { canSendMail, emailAddress, smtpSettings, type MailConfig } from './config.ts';
+import { effectiveMailConfig, mailCanSend } from './settings.ts';
+
+const mailKey = (id: string) => `mail/${id}.eml`;
 
 export async function receive(message: ForwardableEmailMessage, env: Bindings) {
   if (!env.MAIL_TO || message.to.toLowerCase() !== env.MAIL_TO.toLowerCase()) {
     return message.setReject('Unknown recipient');
   }
-  if (message.rawSize > 8 * 1024 * 1024) return message.setReject('Message too large');
+  if (message.rawSize > MAIL_RAW_LIMIT) return message.setReject('Message too large');
   if (!env.DB?.prepare || !env.BUCKET?.put) return message.setReject('Mail storage unavailable');
   const raw = await new Response(message.raw).arrayBuffer();
   const mail = await PostalMime.parse(raw);
   const address = mail.from?.address || message.from;
   const sender = mail.from?.name || address;
   const id = crypto.randomUUID();
-  const key = `mail/${id}.eml`;
+  const key = mailKey(id);
   await env.BUCKET.put(key, raw);
   try {
     await env.DB.prepare('INSERT INTO messages (id,sender,address,date,subject,body) VALUES (?,?,?,?,?,?)')
       .bind(id, sender.slice(0, 256), address.slice(0, 320), new Date().toISOString(),
-        (mail.subject || '（无主题）').slice(0, 512), (mail.text || '（无纯文本正文）').slice(0, 120000)).run();
+        (mail.subject || '（无主题）').slice(0, MAIL_SUBJECT_LIMIT), (mail.text || '（无纯文本正文）').slice(0, MAIL_BODY_LIMIT)).run();
   } catch (error) {
     await env.BUCKET.delete(key);
     throw error;
@@ -55,7 +57,7 @@ export async function updateMail(c: ApiContext) {
   const values = keys.map(k => {
     const value = patch[k];
     if (k === 'draft') {
-      check(typeof value === 'string' && value.length <= 30000);
+      check(typeof value === 'string' && value.length <= MAIL_TEXT_LIMIT);
       return value;
     }
     if (k === 'folder') {
@@ -97,17 +99,17 @@ async function send(env: MailConfig, message: { to: string; subject: string; tex
 
 export async function composeMail(c: ApiContext) {
   const data = await input(c);
-  const to = text(data.to, 254), subject = text(data.subject, 512);
+  const to = text(data.to, 254), subject = text(data.subject, MAIL_SUBJECT_LIMIT);
   check(emailAddress(to), 400, '收件地址无效');
   check(!/[\x00-\x1f\x7f]/.test(subject), 400, '主题不能包含换行或控制字符');
-  await send(await effectiveMailConfig(c), { to, subject, text: text(data.text, 30000) });
+  await send(await effectiveMailConfig(c), { to, subject, text: text(data.text, MAIL_TEXT_LIMIT) });
   return c.body(null, 204);
 }
 
 export async function reply(c: ApiContext) {
   const settings = await effectiveMailConfig(c);
   check(canSendMail(settings), 503, '尚未完整配置发信服务');
-  const body = text((await input(c)).text, 30000);
+  const body = text((await input(c)).text, MAIL_TEXT_LIMIT);
   const db = c.get('db'), id = c.req.param('id')!;
   let to: string, subject: string, inReplyTo: string | undefined, clear: D1PreparedStatement;
   if (isImapId(id)) {
@@ -122,7 +124,7 @@ export async function reply(c: ApiContext) {
     clear = db.prepare("UPDATE messages SET draft='' WHERE id=? AND draft=?").bind(id, row.draft);
   }
   check(emailAddress(to), 400, '收件地址无效');
-  const title = subject.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 512);
+  const title = subject.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, MAIL_SUBJECT_LIMIT);
   await send(settings, { to, subject: /^Re:/i.test(title) ? title : `Re: ${title}`, text: body, inReplyTo });
   // The provider accepted the message; a failed D1 cleanup must not imply it should be sent again.
   try { await clear.run(); } catch { console.warn('Could not clear the sent reply draft'); }
@@ -136,7 +138,7 @@ export async function original(c: ApiContext) {
     return c.body(data, 200, { 'Content-Disposition': 'attachment; filename="message.eml"', 'Content-Type': 'application/octet-stream' });
   }
   check(/^[a-f0-9-]{36}$/.test(id), 404, '原件不存在');
-  const file = await bucket(c).get(`mail/${id}.eml`);
+  const file = await bucket(c).get(mailKey(id));
   check(file, 404, '原件不存在');
   c.header('Content-Disposition', `attachment; filename="${id}.eml"`);
   c.header('Content-Type', 'application/octet-stream');

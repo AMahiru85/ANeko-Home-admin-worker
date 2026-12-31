@@ -1,7 +1,7 @@
-import { post, write } from './api.ts';
-import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES, partBytes, partCount, smallPartSize, type FileDetails, type UploadPlan } from './types.ts';
+import { post, write } from '../../lib/api.ts';
+import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES, partBytes, partCount, smallPartSize, type FileFields, type UploadPlan } from '../../../shared/contracts.ts';
 
-export const uploadPath = 'admin/uploads';
+export const UPLOADS = 'admin/uploads';
 const statusOf = (error: unknown) => error instanceof Error && 'status' in error ? error.status : undefined;
 const connectionLost = (error: unknown) => statusOf(error) === 0 || error instanceof TypeError;
 
@@ -67,7 +67,7 @@ async function sendParts(file: File, { id, parts, partSize }: UploadPlan, mayShr
     const slice = file.slice((part - 1) * partSize, part * partSize);
     for (let attempt = 0; ; attempt++) {
       try {
-        await write(`${uploadPath}/${id}/${part}${layout}`, 'PUT', undefined, slice, transfer && {
+        await write(`${UPLOADS}/${id}/${part}${layout}`, 'PUT', undefined, slice, transfer && {
           signal, progress: loaded => transfer.progress(saved + loaded, saved),
         });
         saved += slice.size;
@@ -89,10 +89,10 @@ async function sendParts(file: File, { id, parts, partSize }: UploadPlan, mayShr
   return true;
 }
 
-export const finishUpload = (id: string) => write(`${uploadPath}/${id}/complete`, 'POST');
-export const cancelUpload = (id: string) => write(`${uploadPath}/${id}`, 'DELETE');
+export const finishUpload = (id: string) => write(`${UPLOADS}/${id}/complete`, 'POST');
+export const cancelUpload = (id: string) => write(`${UPLOADS}/${id}`, 'DELETE');
 
-export async function uploadDrive(file: File, fields: Omit<FileDetails, 'id'>, transfer?: DriveTransfer) {
+export async function uploadDrive(file: File, fields: Omit<FileFields, 'id'>, transfer?: DriveTransfer) {
   validateDriveFile(file);
   const data = { kind: 'drive', ...fields };
   if (file.size <= SMALL_PART_BYTES) {
@@ -104,7 +104,7 @@ export async function uploadDrive(file: File, fields: Omit<FileDetails, 'id'>, t
   const signal = transfer?.signal ?? new AbortController().signal;
   const source = transfer?.fingerprint || await fingerprint(file);
   const start = async (compact: boolean) => {
-    const plan = await post<UploadPlan>(uploadPath, { ...data, bytes: file.size, fingerprint: source, compact }, signal);
+    const plan = await post<UploadPlan>(UPLOADS, { ...data, bytes: file.size, fingerprint: source, compact }, signal);
     transfer?.started(plan.id);
     return plan;
   };

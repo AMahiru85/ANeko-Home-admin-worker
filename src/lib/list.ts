@@ -1,6 +1,6 @@
 import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watchEffect, type Ref } from 'vue';
 import { errorMessage, get, summary } from './api';
-import type { Section } from './types';
+import type { Section } from '../../shared/contracts';
 
 export function useList<T>(section: Section, path: string, count = (rows: T[]) => rows.length) {
   const items = ref([]) as Ref<T[]>;
@@ -50,6 +50,11 @@ export function useEditableList<T, F extends string | boolean, Form>(section: Ex
     await nextTick();
     editor.value?.showModal();
   }
+  function reset() {
+    filter.value = null;
+    list.term.value = '';
+    return list.reload();
+  }
   async function persist(action: () => Promise<void>) {
     if (busy.value) return;
     busy.value = true;
@@ -58,11 +63,9 @@ export function useEditableList<T, F extends string | boolean, Form>(section: Ex
       await action();
       if (!editor.value) return;
       editor.value.close();
-      filter.value = null;
-      list.term.value = '';
-      await list.reload();
+      await reset();
     } catch (err) { problem.value = errorMessage(err); }
     finally { busy.value = false; }
   }
-  return { ...list, filter, editor, current, busy, problem, show, persist };
+  return { ...list, filter, editor, current, busy, problem, show, persist, reset };
 }

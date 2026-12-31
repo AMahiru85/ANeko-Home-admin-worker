@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref } from 'vue';
 import { Save } from '@lucide/vue';
-import { errorMessage, get, post } from '../lib/api';
-import type { MailSettingsFields, MailSettingsView } from '../lib/types';
-import EditorHeader from './EditorHeader.vue';
+import { errorMessage, get, post } from '../../lib/api';
+import type { MailSettingsFields, MailSettingsView } from '../../../shared/contracts';
+import EditorHeader from '../../components/EditorHeader.vue';
 
 const emit = defineEmits<{ saved: [canSend: boolean, reset: boolean] }>();
-const endpoint = 'admin/mail/settings';
+const SETTINGS = 'admin/mail/settings';
 const dialog = ref<HTMLDialogElement>();
 const profile = ref<MailSettingsView>(), fields = ref<MailSettingsFields>();
 const imapPassword = ref(''), smtpPassword = ref(''), reusePassword = ref(true);
@@ -21,7 +21,7 @@ async function load() {
   loading.value = true;
   problem.value = '';
   try {
-    const info = await get<MailSettingsView>(endpoint, signal);
+    const info = await get<MailSettingsView>(SETTINGS, signal);
     if (signal.aborted) return;
     profile.value = info;
     fields.value = { ...info.fields };
@@ -51,8 +51,8 @@ async function save(reset = false) {
   problem.value = '';
   const { signal } = request = new AbortController();
   try {
-    const result = reset ? await post<MailSettingsView>(endpoint + '/reset', {}, signal) :
-      await post<MailSettingsView>(endpoint, { ...fields.value, imapPassword: imapPassword.value,
+    const result = reset ? await post<MailSettingsView>(SETTINGS + '/reset', {}, signal) :
+      await post<MailSettingsView>(SETTINGS, { ...fields.value, imapPassword: imapPassword.value,
         smtpPassword: reuseImap.value ? null : smtpPassword.value }, signal);
     if (signal.aborted) return;
     imapPassword.value = smtpPassword.value = '';

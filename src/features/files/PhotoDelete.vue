@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { Trash2 } from '@lucide/vue';
-import { deletePhotos, preview, type Photo } from '../lib/files';
-import type { StoredFile } from '../lib/types';
+import { deletePhotos, photoItem, type Photo } from './files';
+import type { StoredFile } from '../../../shared/contracts';
 
 const { items, hiddenCount } = defineProps<{ items: StoredFile[]; hiddenCount: number }>();
 const emit = defineEmits<{ close: [failed?: string[]] }>();
 const dialog = ref<HTMLDialogElement>();
 const busy = ref(false), processed = ref(0);
-const pending = ref<Photo[]>(items.map(item => ({ ...item, preview: preview(item.id) })));
+const pending = ref<Photo[]>(items.map(photoItem));
 
 onMounted(() => dialog.value?.showModal());
 function close() {
@@ -34,7 +34,7 @@ async function submit() {
       </p>
       <ul>
         <li v-for="photo in pending" :key="photo.id">
-          <img v-if="items.length <= 6" :src="photo.preview" alt="">
+          <img v-if="items.length <= 6" :src="photo.src" alt="">
           <div>{{ photo.name }}<small>{{ photo.folder }}</small>
             <p v-if="photo.error" class="error">{{ photo.error }}</p>
           </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Bold, CodeXml, Ellipsis, Eye, GitFork, Heading2, Image, Link, Pencil } from '@lucide/vue';
 import { nextTick, ref } from 'vue';
-import { POST_BODY_LIMIT } from '../lib/types';
+import { POST_BODY_LIMIT } from '../../../shared/contracts';
 
 const body = defineModel<string>({ required: true });
 const area = ref<HTMLTextAreaElement>();

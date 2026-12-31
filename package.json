@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@astrojs/vue": "7.1.6",
+    "@fontsource-variable/noto-sans-sc": "5.3.2",
     "@lucide/vue": "1.89.0",
     "astro": "7.4.12",
     "hono": "^5.0.1",

@@ -1,6 +1,9 @@
+@import '@fontsource-variable/noto-sans-sc';
+
+/* The preloaded regular face falls back to Fontsource for additional glyphs. */
 @font-face {
-  font-family: 'Smiley Sans';
-  src: url('/admin/fonts/smiley-sans-oblique.woff2') format('woff2');
+  font-family: 'Noto Sans SC UI';
+  src: url('../assets/fonts/noto-sans-sc-ui.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -18,7 +21,7 @@
   --radius: 15px;
   --dialog-radius: 28px;
   --ease: cubic-bezier(.22, 1, .36, 1);
-  --font-admin: 'Smiley Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-admin: 'Noto Sans SC UI', 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   font: 16px/1.55 var(--font-admin);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -30,6 +33,7 @@
   scrollbar-color: #bdbdbd transparent;
 }
 * { box-sizing: border-box }
+:lang(ja) { font-family: 'Hiragino Sans', 'Yu Gothic', Meiryo, 'Noto Sans JP', 'Noto Sans CJK JP', sans-serif }
 body, h1, h2, h3, p, dl, dd { margin: 0 }
 button, input, textarea { color: inherit; background: transparent; padding: 0; border: 0; font: inherit }
 a, button, [role="button"] { -webkit-tap-highlight-color: transparent }
@@ -149,9 +153,7 @@ dialog > img { max-width: 92vw; max-height: 90svh; cursor: zoom-out }
 .editor header { margin: 0 0 18px; gap: 8px }
 .properties { display: grid; gap: 12px; grid-template-columns: minmax(148px, 1.1fr) minmax(0, 1fr) minmax(0, 2fr) }
 form label:not(.check) { display: grid; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--quiet); gap: 6px }
-form label :is(input:not([type=checkbox]), textarea), input[type=file], .mailbox textarea { width: 100%; min-width: 0; min-height: 44px; font-size: 1rem; background: var(--surface); border-radius: var(--radius); padding: 8px 14px; color: var(--text) }
-input[type=file] { padding: 5px; font-size: 14px; color: var(--quiet) }
-input::file-selector-button { font: inherit; color: var(--text); border: 0; border-radius: calc(var(--radius) - 5px); background: var(--selection); padding: 6px 12px; margin-right: 10px; cursor: pointer }
+form label :is(input:not([type=checkbox]), textarea), .mailbox textarea { width: 100%; min-width: 0; min-height: 44px; font-size: 1rem; background: var(--surface); border-radius: var(--radius); padding: 8px 14px; color: var(--text) }
 .file-form { width: min(460px,92vw) }
 .file-form > label { margin-top: 16px }
 footer { margin-top: 20px; flex-wrap: wrap; gap: 8px 12px }
@@ -164,7 +166,8 @@ footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left
   .check input { appearance: auto }
   .check input::before { display: none }
 }
-.gate { display: grid; grid-template-columns: minmax(0,1fr); place-items: center; min-height: 100svh }
+.gate, .boot-status { display: grid; grid-template-columns: minmax(0,1fr); place-items: center; min-height: 100svh }
+.boot-status { color: var(--quiet); font-size: 14px }
 .gate form { width: min(340px, 100% - 32px); padding-block: 24px max(24px, 9svh); container-type: inline-size }
 .gate h1 { padding: 0; margin-bottom: 28px; font-size: clamp(28px, 8vw, 34px); justify-content: center }
 .gate input, .gate form > button { height: 48px }

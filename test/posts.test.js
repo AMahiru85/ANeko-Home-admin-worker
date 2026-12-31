@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { importMarkdown } from '../src/lib/posts.ts';
-import { POST_BODY_LIMIT } from '../src/lib/types.ts';
+import { importMarkdown } from '../src/features/posts/markdown.ts';
+import { POST_BODY_LIMIT } from '../shared/contracts.ts';
 
 const read = (source, name = 'Note.md') => importMarkdown(new File([source], name));
 

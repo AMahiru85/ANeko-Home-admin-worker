@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref } from 'vue';
 import { ChevronRight, FileUp, Plus, Save, Trash2 } from '@lucide/vue';
-import { errorMessage, get, write } from '../lib/api';
-import { useEditableList } from '../lib/list';
-import { importMarkdown, newPost } from '../lib/posts';
-import type { Post, PostSummary } from '../lib/types';
-import Toolbar from './Toolbar.vue';
-import ListStatus from './ListStatus.vue';
-import EditorHeader from './EditorHeader.vue';
+import { errorMessage, get, write } from '../../lib/api';
+import { useEditableList } from '../../lib/list';
+import { importMarkdown, newPost } from './markdown';
+import type { Post, PostSummary } from '../../../shared/contracts';
+import Toolbar from '../../components/Toolbar.vue';
+import ListStatus from '../../components/ListStatus.vue';
+import EditorHeader from '../../components/EditorHeader.vue';
 import MarkdownEditor from './MarkdownEditor.vue';
 
+const POSTS = 'admin/posts';
+const postPath = (id: string) => id ? POSTS + '/' + id : POSTS;
 const { loading, error, reload, term, filter, reverse, matches, filtered,
   editor, current: post, busy, problem, show, persist } =
-  useEditableList<PostSummary, boolean, Post>('blog', 'admin/posts');
+  useEditableList<PostSummary, boolean, Post>('blog', POSTS);
 const filters = [{ label: '全部', value: null }, { label: '已发布', value: true }, { label: '草稿', value: false }];
 const years = computed(() => {
   const rows = filtered(p => (filter.value === null || p.published === filter.value)
@@ -20,12 +22,12 @@ const years = computed(() => {
   return Map.groupBy(rows, row => row.date.slice(0, 4));
 });
 
-const details = new AbortController();
-onScopeDispose(() => details.abort());
+const lifetime = new AbortController();
+onScopeDispose(() => lifetime.abort());
 const editorTitle = computed(() => post.value?.id ? '编辑文章' : '写文章');
 const picker = ref<HTMLInputElement>();
 const uploadError = ref('');
-const importVersion = ref(0);
+const revision = ref(0);
 const dragging = ref(false);
 let original: string;
 const unchanged = () => original === JSON.stringify(post.value);
@@ -36,12 +38,12 @@ async function edit(id?: string) {
   dragging.value = false;
   busy.value = true;
   try {
-    const data = id ? await get<Post>(`admin/posts/${id}`, details.signal) : newPost();
-    if (details.signal.aborted) return;
+    const data = id ? await get<Post>(postPath(id), lifetime.signal) : newPost();
+    if (lifetime.signal.aborted) return;
     original = JSON.stringify(data);
     await show(data);
   } catch (err) {
-    if (!details.signal.aborted) error.value = errorMessage(err);
+    if (!lifetime.signal.aborted) error.value = errorMessage(err);
   } finally { busy.value = false; }
 }
 async function upload(files?: FileList | null) {
@@ -57,10 +59,10 @@ async function upload(files?: FileList | null) {
   uploadError.value = '';
   try {
     const data = await importMarkdown(file);
-    if (details.signal.aborted || (!unchanged() && !confirm('导入将替换当前文章的标题、正文和其他设置，继续吗？'))) return;
+    if (lifetime.signal.aborted || (!unchanged() && !confirm('导入将替换当前文章的标题、正文和其他设置，继续吗？'))) return;
     post.value = data;
     problem.value = '';
-    importVersion.value++;
+    revision.value++;
   } catch (err) {
     uploadError.value = errorMessage(err);
   } finally { busy.value = false; }
@@ -92,7 +94,7 @@ function save(remove = false) {
     return;
   }
   const { id, ...fields } = p;
-  const path = id ? `admin/posts/${id}` : 'admin/posts';
+  const path = postPath(id);
   if (remove) return persist(() => write(path, 'DELETE'));
   fields.slug ||= crypto.randomUUID();
   return persist(() => write(path, id ? 'PUT' : 'POST', fields));
@@ -131,7 +133,7 @@ function save(remove = false) {
         <label>短地址<input v-model.trim="post.slug" placeholder="自动生成" :required="!!post.id" maxlength="100"></label>
       </div>
       <input class="headline" v-model="post.title" placeholder="文章标题" aria-label="文章标题" maxlength="180" required>
-      <MarkdownEditor :key="importVersion" v-model="post.body" />
+      <MarkdownEditor :key="revision" v-model="post.body" />
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       <footer>
         <button type="button" class="danger" v-if="post.id" title="删除文章" aria-label="删除文章" :disabled="busy" @click="save(true)"><Trash2 /></button>

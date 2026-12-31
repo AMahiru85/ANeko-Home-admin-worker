@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fingerprint, formatBytes, uploadError, validateDriveFile } from '../src/lib/drive.ts';
-import { saveFile } from '../src/lib/files.ts';
-import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES, partBytes, partCount, smallPartSize } from '../src/lib/types.ts';
+import { fingerprint, formatBytes, uploadError, validateDriveFile } from '../src/features/files/uploads.ts';
+import { saveFile } from '../src/features/files/files.ts';
+import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES, partBytes, partCount, smallPartSize } from '../shared/contracts.ts';
 
 const details = { id: '', name: '  备份.zip  ', folder: ' 存档 ', published: false };
 const metadata = { kind: 'drive', name: '备份.zip', folder: '存档', published: false };

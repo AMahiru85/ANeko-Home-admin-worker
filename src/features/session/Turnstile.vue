@@ -24,7 +24,7 @@ function loadScript() {
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { errorMessage, get } from '../lib/api';
+import { errorMessage, get } from '../../lib/api';
 
 const host = ref<HTMLDivElement>();
 const local = ref(false), loading = ref(true), error = ref('');

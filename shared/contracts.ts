@@ -8,10 +8,10 @@ export type PostSummary = {
 };
 export type Post = PostSummary & { body: string };
 
-export type FileDetails = {
+export type FileFields = {
   id: string; name: string; folder: string; published: boolean;
 };
-export type StoredFile = FileDetails & {
+export type StoredFile = FileFields & {
   bytes: number; width: number | null; height: number | null;
 };
 
@@ -23,9 +23,14 @@ export const smallPartSize = (bytes: number) => Math.max(SMALL_PART_BYTES, Math.
 export const partCount = (bytes: number, size = PART_BYTES) => Math.ceil(bytes / size);
 export const partBytes = (bytes: number, part: number, size = PART_BYTES) => Math.min(size, bytes - (part - 1) * size);
 export type UploadPlan = { id: string; parts: number[]; partSize: number };
-export type PendingUpload = FileDetails & {
+export type PendingUpload = FileFields & {
   bytes: number; fingerprint: string; uploaded: number;
 };
+
+export const MAIL_BODY_LIMIT = 120000;
+export const MAIL_TEXT_LIMIT = 30000;
+export const MAIL_SUBJECT_LIMIT = 512;
+export const MAIL_RAW_LIMIT = 8 * 1024 * 1024;
 
 export type MailItem = {
   id: string; sender: string; address: string; date: string; subject: string; body: string;

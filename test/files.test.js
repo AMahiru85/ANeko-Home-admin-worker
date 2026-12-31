@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deletePhotos, saveFile, savePhotos } from '../src/lib/files.ts';
+import { deletePhotos, saveFile, savePhotos } from '../src/features/files/files.ts';
 
 const photo = (name, published = false) => ({
-  id: '', name, published, folder: '旅行', preview: 'blob:preview', file: new File([name], `${name}.jpg`),
+  id: '', name, published, folder: '旅行', src: 'blob:preview', file: new File([name], `${name}.jpg`),
 });
 
 test('gallery limits parallel uploads and retries only failed originals with their own metadata', async t => {

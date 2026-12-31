@@ -7,7 +7,7 @@ import { sign } from 'hono/jwt';
 import { ImapFlow } from 'imapflow';
 import nodemailer from 'nodemailer';
 import { getPlatformProxy, unstable_readConfig } from 'wrangler';
-import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES } from '../src/lib/types.ts';
+import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES } from '../shared/contracts.ts';
 
 // Match Wrangler's SQL text modules when running the Worker directly in Node.
 const hooks = registerHooks({

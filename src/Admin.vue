@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { NotebookPen, Images, FolderClosed, Inbox, LogOut, ArrowRight, Cloud, House } from '@lucide/vue';
-import { errorMessage, get, signInWithAccess, summary, write } from '../lib/api';
-import type { Summary } from '../lib/types';
-import Posts from './Posts.vue';
-import Files from './Files.vue';
-import Mail from './Mail.vue';
-import Turnstile from './Turnstile.vue';
+import { errorMessage, get, signInWithAccess, summary, write } from './lib/api';
+import type { Summary } from '../shared/contracts';
+import Posts from './features/posts/Posts.vue';
+import Files from './features/files/Files.vue';
+import Mailbox from './features/mail/Mailbox.vue';
+import Turnstile from './features/session/Turnstile.vue';
 
 const sections = [
   ['blog', '博客', NotebookPen], ['gallery', '相册', Images], ['drive', '云盘', FolderClosed], ['mail', '邮箱', Inbox],
@@ -17,7 +17,7 @@ type LoginMethod = 'key' | 'access';
 const key = ref(''), error = ref('');
 const pending = ref<LoginMethod | 'init' | 'logout' | null>('init');
 const challenge = ref<InstanceType<typeof Turnstile> | null>(null);
-const panel = ref<InstanceType<typeof Mail> | null>(null);
+const mailbox = ref<InstanceType<typeof Mailbox> | null>(null);
 
 async function start(method: LoginMethod | 'init') {
   if (method === 'key' && (pending.value || !challenge.value?.ready)) return;
@@ -38,7 +38,7 @@ async function start(method: LoginMethod | 'init') {
   } finally { pending.value = null; }
 }
 async function logout() {
-  if (pending.value || panel.value?.canLeave() === false) return;
+  if (pending.value || mailbox.value?.canLeave() === false) return;
   pending.value = 'logout';
   try {
     await write('session', 'DELETE');
@@ -49,7 +49,7 @@ async function logout() {
   finally { pending.value = null; }
 }
 function go(index: number) {
-  if (active.value === index || panel.value?.canLeave() === false) return;
+  if (active.value === index || mailbox.value?.canLeave() === false) return;
   backward.value = index < active.value;
   active.value = index;
   window.scrollTo(0, 0);
@@ -63,6 +63,7 @@ onMounted(async () => {
 </script>
 
 <template>
+  <p v-if="pending === 'init'" class="boot-status" role="status">正在加载…</p>
   <Transition name="access" mode="out-in">
     <div v-if="summary" class="shell">
       <nav aria-label="内容管理">
@@ -87,7 +88,7 @@ onMounted(async () => {
           <main :key="section">
             <p v-if="error" role="alert" class="error">{{ error }}</p>
             <Posts v-if="section === 'blog'" />
-            <Mail v-else-if="section === 'mail'" ref="panel" :can-send="summary.canSend" />
+            <Mailbox v-else-if="section === 'mail'" ref="mailbox" :can-send="summary.canSend" />
             <Files v-else :kind="section" />
           </main>
         </Transition>
