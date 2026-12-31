@@ -1,7 +1,7 @@
 /* Keep the navigation fixed while the adjacent views trade places. */
 .page-leave-active { position: absolute; inset: 0 0 auto; pointer-events: none; user-select: none }
 @media (max-width: 800px) {
-  .page-leave-active { inset-inline: 5vw; width: auto }
+  .page-leave-active { inset-inline: var(--edge); width: auto }
 }
 @media (prefers-reduced-motion: no-preference) {
   .access-enter-active { transition: opacity .32s ease-out, translate .48s var(--ease) }

@@ -1,6 +1,8 @@
 @font-face {
-  font-family: 'Lemi Crayon';
-  src: url('/admin/fonts/lemi-crayon.woff2') format('woff2');
+  font-family: 'Smiley Sans';
+  src: url('/admin/fonts/smiley-sans-oblique.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
   font-display: swap;
 }
 :root {
@@ -16,18 +18,20 @@
   --radius: 15px;
   --dialog-radius: 28px;
   --ease: cubic-bezier(.22, 1, .36, 1);
-  font: 15px/1.55 'Lemi Crayon', 'Klee One', 'Yu Kyokasho', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-admin: 'Smiley Sans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font: 16px/1.55 var(--font-admin);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color: var(--text);
   background: var(--paper);
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #bdbdbd transparent;
 }
 * { box-sizing: border-box }
-body { font-size-adjust: .66 }
 body, h1, h2, h3, p, dl, dd { margin: 0 }
-button, input, textarea { color: inherit; background: transparent; padding: 0; border: 0; font: inherit; font-size-adjust: inherit }
+button, input, textarea { color: inherit; background: transparent; padding: 0; border: 0; font: inherit }
 a, button, [role="button"] { -webkit-tap-highlight-color: transparent }
 button, a { cursor: pointer; transition: background-color .18s, color .18s, scale .2s var(--ease); display: inline-flex; align-items: center; gap: 9px; border-radius: var(--radius) }
 button:disabled { opacity: .55; cursor: default }
@@ -43,13 +47,13 @@ a { text-decoration: none; color: inherit }
 img { display: block; max-width: 100%; object-fit: cover }
 small, time, .state { font-size: 13px; color: var(--quiet) }
 h1, h2, h3 { font-weight: 400; color: var(--ink) }
-h1 { font-size: 28px; white-space: nowrap }
-h2, h3 { font-size: 19px; overflow-wrap: anywhere }
+h1 { font-size: clamp(26px, 2.8vw, 34px); line-height: 1.2; overflow-wrap: anywhere }
+h2, h3 { font-size: 20px; line-height: 1.35; overflow-wrap: anywhere }
 header, h2, footer, .filters, .actions, .line { display: flex; align-items: center; justify-content: space-between; gap: 14px }
-.shell { --top: 52px; display: grid; grid-template-columns: 224px minmax(0,1fr); max-width: 1520px; margin: auto; min-height: 100svh }
-nav { --size: 48px; --gap: 6px; position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; padding: var(--top) 12px 32px 32px; gap: 36px; overflow-y: auto }
-.brand { display: flex; align-items: center; color: var(--ink); font-size: 24px; font-size-adjust: none; padding: 0 14px; gap: 12px; min-height: 44px }
-.brand img { width: 32px; height: 32px; border-radius: 50% }
+.shell { --top: clamp(32px, 4vw, 56px); display: grid; grid-template-columns: clamp(188px, 17vw, 224px) minmax(0,1fr); max-width: 1520px; margin: auto; min-height: 100svh }
+nav { --size: 48px; --gap: 6px; position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; padding: var(--top) 12px 28px clamp(20px, 2.5vw, 32px); gap: 28px; overflow-y: auto }
+.brand { display: flex; align-items: center; color: var(--ink); font-size: 24px; line-height: 1.2; padding: 0 14px; gap: 10px; min-height: 44px }
+.brand img { width: 32px; height: 32px; border-radius: 50%; flex: none }
 .sections, .nav-actions { display: flex; flex-direction: column; gap: var(--gap) }
 .sections { position: relative; isolation: isolate; color: var(--prose) }
 .nav-actions { flex: none; margin-top: auto }
@@ -60,49 +64,58 @@ nav { --size: 48px; --gap: 6px; position: sticky; top: 0; height: 100svh; displa
 .sections button, .logout, .home-link { height: var(--size); flex: none; padding: 0 16px; gap: 13px }
 .sections button:not([aria-current=true]):hover, .logout:hover, .home-link:hover, .items button:hover { background: var(--hover) }
 .sections button[aria-current=true] { color: var(--ink) }
-.sections small { margin-left: auto }
+.sections small { margin-left: auto; text-align: end; white-space: nowrap }
+.sections small, .line time, .items button > small { font-variant-numeric: tabular-nums }
 .home-link, .logout { color: var(--quiet) }
 .workspace { min-width: 0; position: relative; overflow: clip; --step: 22px }
 .workspace.backward { --step: -22px }
-main { width: 100%; max-width: 1060px; margin: 0 auto; padding: var(--top) 7% 68px; min-width: 0 }
-header { margin-bottom: 32px }
-.actions { min-width: 0; gap: 10px }
-.search { display: flex; align-items: center; gap: 9px; width: 196px; min-width: 0; padding: 0 14px; border-radius: var(--radius); background: var(--hover); color: var(--quiet); font-size: 14px; transition: background-color .18s }
+main { width: 100%; max-width: 1160px; margin: 0 auto; padding: var(--top) clamp(24px, 5vw, 68px) 64px; min-width: 0 }
+header { margin-bottom: 24px }
+.actions { min-width: 0; gap: 8px }
+.toolbar { flex-wrap: wrap; gap: 12px 20px }
+.toolbar .actions { margin-left: auto; max-width: 100% }
+.toolbar .actions > button { flex: none }
+.toolbar .actions > button:not(.primary) { width: 44px; min-height: 44px; justify-content: center }
+.toolbar .actions > button:not(.primary):enabled:hover { background: var(--selection) }
+.search { display: flex; flex: 1; align-items: center; gap: 8px; width: clamp(152px, 19vw, 224px); min-width: 0; padding: 0 14px; border-radius: var(--radius); background: var(--hover); color: var(--quiet); transition: background-color .18s }
 .search input { min-width: 0; width: 100%; height: 44px; color: var(--text); outline: none }
 .search:focus-within { background: var(--surface); outline: 1px solid var(--quiet) }
 .primary { color: var(--paper); background: var(--text); min-height: 44px; padding: 0 18px; white-space: nowrap; justify-content: center }
 .primary:enabled:hover { background: var(--ink); color: var(--surface) }
 header .primary { background: var(--surface); color: var(--text) }
 header .primary:enabled:hover { background: var(--selection); color: var(--ink) }
-.filters { gap: 24px; justify-content: start; margin-bottom: 24px; color: var(--quiet); font-size: 14px; overflow-x: auto; scrollbar-width: thin }
-.filters button { position: relative; height: 40px; white-space: nowrap; max-width: 240px; flex-shrink: 0; overflow: hidden; border-radius: 0; outline-offset: -2px }
+.filters { gap: 16px; margin-bottom: 20px; color: var(--quiet); font-size: 14px; border-bottom: var(--divider) }
+.filter-tabs { display: flex; flex: 1; gap: clamp(12px, 2.2vw, 26px); min-width: 0; overflow-x: auto; scrollbar-width: thin }
+.filters button { position: relative; min-height: 44px; white-space: nowrap; flex: none; border-radius: 0; outline-offset: -2px }
+.filter-tabs button { max-width: min(240px, 80%); padding-inline: 2px }
+.filter-tabs button span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .filters [aria-pressed]::after { content: ''; position: absolute; inset: auto 0 3px; height: 1px; background: var(--quiet); transform: scaleX(0); transition: transform .26s var(--ease) }
 .filters [aria-pressed=true] { color: var(--ink) }
 .filters [aria-pressed=true]::after { transform: scaleX(1) }
-.sort { margin-left: auto }
+.sort { align-self: start; gap: 6px; padding-inline: 2px }
 .sort.reverse svg { rotate: 180deg }
 .sort svg, .line svg, h2 .lucide { width: 15px; height: 15px }
-.year { display: grid; grid-template-columns: 110px minmax(0,1fr); margin-top: 22px }
-.year h2 { height: 58px; color: var(--quiet); font-size: 15px }
-.line { position: relative; width: 100%; min-height: 58px; text-align: left; gap: 28px; padding: 12px 0 }
+.year { display: grid; grid-template-columns: clamp(66px, 7vw, 100px) minmax(0,1fr); margin-top: 20px }
+.year h2 { min-height: 56px; align-self: start; color: var(--quiet); font-size: 14px; font-variant-numeric: tabular-nums }
+.line { position: relative; width: 100%; min-height: 56px; text-align: left; gap: clamp(14px, 2vw, 26px); padding: 12px 0; line-height: 1.5 }
 .line + .line::before { content: ''; position: absolute; inset: 0 0 auto; border-top: var(--divider) }
 .year:has(.line:is(:hover, :focus-visible)) .line:not(:hover, :focus-visible) { color: var(--quiet) }
 .line span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .line time { min-width: 62px; text-align: right; white-space: nowrap }
 .line svg { color: #949494 }
-.state { display: inline-flex; align-items: center; gap: 8px; flex: none; min-width: 60px }
+.state { display: inline-flex; align-items: center; gap: 7px; flex: none; min-width: 55px; white-space: nowrap }
 .state:before, .items i { content: ''; height: 6px; width: 6px; background: #8eaa96; border-radius: 50%; flex-shrink: 0 }
 .draft:before { background: #c0a380 }
 .inspector, .items { display: grid; grid-template-columns: minmax(0,1fr) }
 .inspector { align-items: start; gap: clamp(24px, 4vw, 52px) }
 .inspector.selected { grid-template-columns: minmax(0,1fr) minmax(260px,30%) }
-.mailbox.selected { grid-template-columns: minmax(0,2fr) minmax(320px,3fr) }
+.mailbox.selected { grid-template-columns: minmax(0,2fr) minmax(280px,3fr) }
 .items { gap: 5px }
 .items button { padding: 12px 15px; line-height: 1.5; min-width: 0; gap: 14px; text-align: left; overflow-wrap: anywhere }
 .items button[aria-pressed=true] { background: var(--surface); color: var(--ink) }
 .items button > small { margin-left: auto; white-space: nowrap }
-.items button span { flex: 1 }
-.items span small { display: block; margin-bottom: 6px }
+.items button span { flex: 1; min-width: 0 }
+.items span small { display: block; margin-bottom: 4px; line-height: 1.4 }
 .items span svg { width: 13px; height: 13px; margin-right: 5px; vertical-align: middle }
 .items img { width: 48px; height: 48px; border-radius: var(--radius); flex: none }
 .gallery { grid-template-columns: repeat(auto-fill,minmax(min(100%,136px),1fr)); gap: 14px 8px }
@@ -115,13 +128,13 @@ aside h3 { margin: 18px 0 8px }
 aside p { margin-top: 18px; white-space: pre-wrap; line-height: 1.9; color: var(--prose) }
 .enlarge { width: 100%; justify-content: center; cursor: zoom-in }
 .enlarge img { max-height: 285px; border-radius: 20px }
-dl { display: grid; grid-template-columns: 74px 1fr; font-size: 14px; gap: 12px; margin-top: 24px }
+dl { display: grid; grid-template-columns: auto minmax(0,1fr); font-size: 14px; gap: 12px; margin-top: 24px }
 dt { color: var(--quiet) }
 dd { text-align: right; overflow-wrap: anywhere }
-.mailbox textarea { display: block; width: 100%; background: var(--surface); border-radius: var(--radius); padding: 14px 16px; margin-top: 20px; resize: vertical }
-.mailbox footer { flex-wrap: wrap; font-size: 14px }
+.mailbox textarea { display: block; margin-top: 20px; resize: vertical }
+.mailbox footer { font-size: 14px }
 .mailbox footer small { margin-right: auto }
-.mailbox .actions { justify-content: start; gap: 6px }
+.mailbox .actions { justify-content: start; gap: 6px; flex-wrap: wrap }
 .star { color: #8a6b49; fill: #eee4da }
 :is(.editor header, aside h2, .mailbox .actions) button, aside a, .danger { flex: none; width: 40px; height: 40px; justify-content: center }
 :is(.editor header, aside h2) button, .danger { border-radius: 50% }
@@ -130,18 +143,18 @@ dd { text-align: right; overflow-wrap: anywhere }
 dialog { border: 0; border-radius: var(--dialog-radius); background: var(--paper); padding: 0; color: inherit; max-width: 92vw; max-height: 92svh; box-shadow: 0 16px 60px rgb(41 41 41 / .1); scrollbar-width: thin }
 dialog::backdrop { background: rgb(41 41 41 / .22); backdrop-filter: blur(4px) }
 dialog > img { max-width: 92vw; max-height: 90svh; cursor: zoom-out }
-.editor { width: min(720px,92vw); padding: 30px 36px }
-.editor .headline { width: 100%; font-size: 22px; margin: 24px 0 12px; color: var(--ink) }
-.editor :is(.headline, textarea) { border-radius: var(--radius); outline-offset: 6px }
-.editor header { margin: -6px -10px 20px 0 }
-.properties { display: grid; gap: 14px; grid-template-columns: 178px 2fr 1fr }
-form label:not(.check) { display: grid; min-width: 0; font-size: 14px; color: var(--quiet); gap: 8px }
-form label input:not([type=checkbox]), input[type=file] { width: 100%; min-width: 0; min-height: 44px; font-size: 15px; background: var(--surface); border-radius: var(--radius); padding: 8px 14px; color: var(--text) }
+.editor { width: min(720px,92vw); padding: clamp(18px, 4.5vw, 32px) clamp(16px, 4.8vw, 36px) }
+.editor .headline { width: 100%; font-size: clamp(20px, 3vw, 24px); line-height: 1.35; margin: 20px 0 12px; padding-block: 6px; color: var(--ink) }
+.editor :is(.headline, textarea) { border-radius: var(--radius); outline-offset: 2px }
+.editor header { margin: 0 0 18px; gap: 8px }
+.properties { display: grid; gap: 12px; grid-template-columns: minmax(148px, 1.1fr) minmax(0, 1fr) minmax(0, 2fr) }
+form label:not(.check) { display: grid; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--quiet); gap: 6px }
+form label :is(input:not([type=checkbox]), textarea), input[type=file], .mailbox textarea { width: 100%; min-width: 0; min-height: 44px; font-size: 1rem; background: var(--surface); border-radius: var(--radius); padding: 8px 14px; color: var(--text) }
 input[type=file] { padding: 5px; font-size: 14px; color: var(--quiet) }
 input::file-selector-button { font: inherit; color: var(--text); border: 0; border-radius: calc(var(--radius) - 5px); background: var(--selection); padding: 6px 12px; margin-right: 10px; cursor: pointer }
 .file-form { width: min(460px,92vw) }
 .file-form > label { margin-top: 16px }
-footer { margin-top: 22px }
+footer { margin-top: 20px; flex-wrap: wrap; gap: 8px 12px }
 footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; cursor: pointer; min-height: 44px; white-space: nowrap }
 .check input { appearance: none; margin: 0; width: 36px; height: 22px; padding: 3px; border-radius: 11px; background: #b4b4b4; cursor: pointer; transition: background-color .2s }
 .check input::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); transition: translate .24s var(--ease) }
@@ -152,8 +165,8 @@ footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left
   .check input::before { display: none }
 }
 .gate { display: grid; grid-template-columns: minmax(0,1fr); place-items: center; min-height: 100svh }
-.gate form { width: min(320px, 100% - 32px); padding-bottom: 9svh; container-type: inline-size }
-.gate h1 { padding: 0; margin-bottom: 34px; font-size: 29px; justify-content: center }
+.gate form { width: min(340px, 100% - 32px); padding-block: 24px max(24px, 9svh); container-type: inline-size }
+.gate h1 { padding: 0; margin-bottom: 28px; font-size: clamp(28px, 8vw, 34px); justify-content: center }
 .gate input, .gate form > button { height: 48px }
 .gate form > button { width: 100%; justify-content: center }
 .challenge { display: grid; align-items: center; min-height: 65px; margin-top: 16px; text-align: center; color: var(--quiet); font-size: 14px }
@@ -166,22 +179,18 @@ footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left
 .gate .primary { margin-top: 18px }
 .cloud-login { margin-top: 12px; background: var(--surface) }
 .cloud-login:enabled:hover { background: var(--selection) }
-.empty { color: var(--quiet); text-align: center; padding-top: 70px }
+.empty { color: var(--quiet); text-align: center; padding-top: clamp(38px, 7vw, 70px) }
 .error, .danger { color: #9a5043; font-size: 14px }
-.error { margin-top: 14px }
+.error { margin-top: 14px; overflow-wrap: anywhere }
 @media (max-width: 980px) {
-  .shell { grid-template-columns: 176px minmax(0,1fr) }
   nav { padding-inline: 12px }
-  .year { grid-template-columns: 80px minmax(0,1fr) }
-  .line { gap: 14px }
-  main { padding-inline: 5% }
-  .search { width: 166px }
+  main { padding-inline: clamp(24px, 4vw, 40px) }
   .inspector { gap: 24px }
 }
 @media (max-width: 800px) {
   :root { --radius: 13px; --dialog-radius: 24px }
-  .shell { display: block; padding: 0 5% }
-  nav { --size: clamp(38px, 12vw, 40px); --gap: 4px; position: static; flex-direction: row; justify-content: space-between; align-items: center; padding: 0; gap: 0; height: 76px }
+  .shell { --edge: clamp(16px, 5vw, 32px); display: block; padding: 0 var(--edge) }
+  nav { --size: clamp(38px, 10vw, 44px); --gap: 4px; position: static; flex-direction: row; justify-content: space-between; align-items: center; padding: 0; gap: 0; height: 68px; overflow: visible }
   .sections, .nav-actions { flex-direction: row }
   .nav-actions { margin-top: 0 }
   .sections::before { width: var(--size); transform: translateX(calc(var(--active) * (100% + var(--gap)))) }
@@ -189,36 +198,38 @@ footer .check { display: inline-flex; align-items: center; gap: 8px; margin-left
   .sections span, .sections small, .logout span, .home-link span { display: none }
   .brand { font-size: 20px; padding: 0; gap: 7px }
   .brand img { width: 26px; height: 26px }
-  .workspace { margin-inline: -5vw; padding-inline: 5vw }
-  main { padding: 20px 0 60px }
-  h1 { font-size: 24px }
-  header { margin-bottom: 18px; gap: 8px }
-  .actions { gap: 8px }
+  .workspace { margin-inline: calc(-1 * var(--edge)); padding-inline: var(--edge) }
+  main { padding: 14px 0 54px }
+  header { margin-bottom: 16px; gap: 8px }
   .search { gap: 6px; padding-inline: 10px }
-  .search input { height: 40px }
-  .primary { padding: 0 12px; font-size: 14px; gap: 6px; min-height: 40px }
-  .filters { gap: 16px; margin-bottom: 16px }
+  .primary { padding: 0 12px; font-size: 14px; gap: 6px }
+  .filters { gap: 10px; margin-bottom: 14px }
   .year { display: block; margin: 0 0 12px }
-  .year h2 { height: 38px }
+  .year h2 { min-height: 34px }
   .line { gap: 12px }
   .line svg { display: none }
   .line .state { min-width: 48px; gap: 5px }
   .line time { min-width: 50px }
-  .inspector, .inspector.selected { display: block }
+  .inspector.selected { grid-template-columns: minmax(0,1fr) }
   .inspector.selected .items { display: none }
-  .editor { padding: 22px }
-  .editor .headline { font-size: 19px }
-  .editor footer { gap: 10px }
-  .properties { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px }
-  .properties label:nth-child(2) { grid-row: 2; grid-column: span 2 }
-  .properties input[type=date] { padding-inline: 8px; font-size: 14px }
+  .inspector.selected aside { position: static }
+  .editor footer { gap: 8px }
   .gallery { gap: 12px 8px }
 }
+@media (max-width: 560px) {
+  .toolbar { display: grid; grid-template-columns: minmax(0,1fr); row-gap: 12px }
+  .toolbar .actions { margin: 0; gap: 6px }
+  .toolbar .search { width: auto; container: toolbar-search / inline-size }
+  .toolbar .actions > button:not(.primary) { width: 42px }
+  .properties { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px }
+  .properties label:last-child { grid-column: 1 / -1 }
+  .properties input[type=date] { padding-inline: 8px }
+}
 @media (max-width: 400px) {
-  .filters { gap: 12px; font-size: 13px }
-  .search { font-size: 13px }
   .gallery { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .editor { padding: 18px 16px }
-  .editor footer { gap: 6px; font-size: 14px }
-  .brand span { display: none }
+  .editor footer { font-size: 14px }
+  nav .brand span { display: none }
+}
+@container toolbar-search (width < 96px) {
+  .search .lucide { display: none }
 }

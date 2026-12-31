@@ -397,7 +397,7 @@ progress::-moz-progress-bar { background: var(--text); border-radius: 6px; }
 .queue li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 8px 0; }
 .queue input, .filename { flex: 1; min-width: 0; }
 .queue input {
-  width: 0; min-height: 40px; padding: 6px 10px; font-size: 14px;
+  width: 0; min-height: 40px; padding: 6px 10px;
   background: var(--surface); border-radius: var(--radius); outline-offset: -2px;
 }
 .filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

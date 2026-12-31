@@ -126,7 +126,7 @@ async function update(patch: MailPatch, send = false) {
   <Toolbar title="邮箱" search="搜索邮件" sort="日期" :filters="filters" v-model:term="term" :filter="filter"
     @update:filter="switchFilter" v-model:reverse="reverse">
     <button type="button" aria-label="刷新邮件" title="刷新邮件" :disabled="busy || loading" @click="refresh"><RefreshCw /></button>
-    <button type="button" class="settings-trigger" aria-label="邮箱设置" title="邮箱设置" :disabled="busy || sending" @click="openSettings"><Settings /></button>
+    <button type="button" aria-label="邮箱设置" title="邮箱设置" :disabled="busy || sending" @click="openSettings"><Settings /></button>
     <button class="primary" :disabled="!canSend" :title="canSend ? '写邮件' : '尚未配置发信服务'" @click="composer?.showModal()"><PencilLine />写邮件</button>
   </Toolbar>
   <p v-if="notice" role="status">{{ notice }}</p>
@@ -177,9 +177,6 @@ async function update(patch: MailPatch, send = false) {
 </template>
 
 <style scoped>
-.settings-trigger { width: 40px; height: 40px; justify-content: center; flex: none }
-.settings-trigger:enabled:hover { background: var(--selection) }
-.compose label { display: grid; gap: 6px; margin-bottom: 14px }
-.compose :is(input, textarea) { width: 100%; padding: 10px 12px; border-radius: var(--radius); background: var(--surface); color: inherit }
-.compose textarea { resize: vertical }
+.compose label { margin-bottom: 14px }
+.compose textarea { resize: vertical; line-height: 1.65 }
 </style>

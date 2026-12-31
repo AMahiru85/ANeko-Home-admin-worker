@@ -105,7 +105,7 @@ function removeCurrent() {
 <template>
   <Toolbar :title="gallery ? '相册' : '云盘'" :search="gallery ? '搜索图片' : '搜索文件'" :sort="gallery ? '' : '文件名'"
     :filters="filters" v-model:term="term" v-model:filter="filter" v-model:reverse="reverse">
-    <button v-if="gallery && items.length" class="primary multi" :aria-label="checked ? '取消' : '批量管理'" @click="checked = checked ? null : new Set()">
+    <button v-if="gallery && items.length" class="primary" :aria-label="checked ? '取消' : '批量管理'" @click="checked = checked ? null : new Set()">
       <X v-if="checked" /><ListChecks v-else /><span>{{ checked ? '取消' : '批量管理' }}</span>
     </button>
     <button v-if="!checked" class="primary" @click="open()"><CloudUpload />上传</button>
@@ -191,7 +191,4 @@ aside .remove { margin-right: auto; }
   .selection, .selection > div { justify-content: space-between; }
   .selection > div { width: 100%; }
 }
-@media (380px < width <= 480px) { .multi :deep(svg) { display: none; } }
-@media (max-width: 380px) { .multi span { display: none; } }
-@media (max-width: 360px) { .multi + button :deep(svg) { display: none; } }
 </style>

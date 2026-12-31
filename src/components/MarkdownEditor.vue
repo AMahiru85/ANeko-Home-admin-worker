@@ -120,7 +120,7 @@ function leaveTools(event: FocusEvent) {
   display: grid; grid-template-columns: repeat(5, 1fr); width: min(100%, 320px); box-shadow: 0 10px 36px rgb(41 41 41 / .1);
 }
 .markdown :is(textarea, iframe, .hint) { width: 100%; height: min(330px, 37svh); border: 0; display: block; }
-textarea { resize: vertical; line-height: 1.9; color: var(--prose); }
+textarea { resize: vertical; line-height: 1.75; color: var(--prose); padding: 4px 2px; }
 .hint { text-align: center; color: var(--quiet); padding-top: 40px; }
 @media (prefers-reduced-motion: no-preference) {
   .extras, iframe { animation: rise .18s var(--ease); }

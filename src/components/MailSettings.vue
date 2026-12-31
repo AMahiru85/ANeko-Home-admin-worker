@@ -119,12 +119,12 @@ async function save(reset = false) {
 </template>
 
 <style scoped>
-.hint { font-size: 14px; color: var(--quiet); margin-bottom: 18px }
+.hint { font-size: 14px; color: var(--quiet); margin-bottom: 16px; overflow-wrap: anywhere }
 .protocols { min-width: 0; padding: 0; margin: 0; border: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px }
 .protocols section, .extras { display: grid; gap: 12px; align-content: start; min-width: 0 }
 .protocols section { border: var(--divider); border-radius: calc(var(--radius) + 4px); padding: 14px }
 .protocols h3 { font-size: 16px }
-.address { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 8px }
+.address { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem; gap: 8px }
 .address input[inputmode=numeric] { padding-inline: 8px; font-variant-numeric: tabular-nums }
 .reuse { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-size: 14px }
 .reuse input { flex: none }
