@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue';
 import { CloudUpload, FileUp, Pause, Play, Plus, X } from '@lucide/vue';
-import { get } from '../../lib/api';
-import { cancelUpload, fingerprint, finishUpload, formatBytes, uploadError, UPLOADS, validateDriveFile } from './uploads';
-import { saveFile } from './files';
+import { cancelUpload, fingerprint, finishUpload, listUploads, uploadDrive, uploadError, validateDriveFile } from './uploads';
+import { formatBytes } from './files';
 import { SMALL_PART_BYTES, type FileFields, type PendingUpload } from '../../../shared/contracts';
 import EditorHeader from '../../components/EditorHeader.vue';
 
@@ -73,7 +72,7 @@ function percent(bytes: number, size: number) {
 onMounted(async () => {
   dialog.value?.showModal();
   try {
-    pending.value = await get<PendingUpload[]>(UPLOADS, lifetime.signal);
+    pending.value = await listUploads(lifetime.signal);
   } catch (err) {
     if (!lifetime.signal.aborted) problem.value = uploadError(err, '暂时无法查看未完成的上传');
   } finally {
@@ -197,7 +196,7 @@ async function upload(entry: QueueEntry) {
       stage.value = 'saving';
       await finishUpload(entry.task.id);
     } else {
-      await saveFile('drive', { id: '', name, folder, published: visible }, entry.file, {
+      await uploadDrive(entry.file, { name, folder, published: visible }, {
         signal, fingerprint: entry.source, network,
         started(id) {
           entry.task = { id, name, folder, published: visible };

@@ -1,7 +1,7 @@
 import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES, partBytes, partCount, smallPartSize,
   type PendingUpload, type UploadPlan } from '../../shared/contracts.ts';
 import { fileKey, insertFile, fileFields } from './index.ts';
-import { bucket, check, input, type ApiContext, type DbRow } from '../http.ts';
+import { bucket, check, input, withPublished, type ApiContext, type DbRow } from '../http.ts';
 
 type Upload = Omit<DbRow<PendingUpload>, 'uploaded'> & {
   upload_id: string; state: 'open' | 'finishing' | 'cancelling'; part_bytes: number | null;
@@ -9,8 +9,8 @@ type Upload = Omit<DbRow<PendingUpload>, 'uploaded'> & {
 type UploadWithParts = Upload & { parts: string };
 
 const UPLOAD_TABLE = 'FROM drive_uploads AS task LEFT JOIN drive_upload_sizes AS size ON size.upload=task.id';
-const UPLOAD_SELECT = `SELECT task.*, size.part_bytes ${UPLOAD_TABLE}`;
-const find = (c: ApiContext) => c.get('db').prepare(`${UPLOAD_SELECT} WHERE task.id=?`)
+const UPLOAD_FIELDS = 'task.*, size.part_bytes';
+const find = (c: ApiContext) => c.get('db').prepare(`SELECT ${UPLOAD_FIELDS} ${UPLOAD_TABLE} WHERE task.id=?`)
   .bind(c.req.param('id')).first<Upload>();
 const resume = (c: ApiContext, task: Pick<Upload, 'id' | 'upload_id'>) => bucket(c).resumeMultipartUpload(fileKey(task.id), task.upload_id);
 const forget = (db: D1Database, id: string) => db.prepare('DELETE FROM drive_uploads WHERE id=?').bind(id);
@@ -31,7 +31,7 @@ export async function pendingUploads(c: ApiContext) {
     (SELECT coalesce(sum(min(coalesce(size.part_bytes, ?1), task.bytes - (part - 1) * coalesce(size.part_bytes, ?1))), 0)
       FROM drive_parts WHERE upload=task.id) AS uploaded
     ${UPLOAD_TABLE} ORDER BY task.created DESC`).bind(PART_BYTES).all<DbRow<PendingUpload>>();
-  return c.json(results.map(row => ({ ...row, published: !!row.published })));
+  return c.json(results.map(withPublished));
 }
 
 export async function startUpload(c: ApiContext) {
@@ -45,12 +45,13 @@ export async function startUpload(c: ApiContext) {
   const partSize = compact ? smallPartSize(bytes) : PART_BYTES;
   check(bytes > partSize);
   const fields = fileFields(data, 'drive');
-  const findByFingerprint = () => db.prepare(`SELECT task.*, size.part_bytes,
+  const [name, folder, published] = fields;
+  const findByFingerprint = () => db.prepare(`SELECT ${UPLOAD_FIELDS},
       (SELECT json_group_array(part) FROM drive_parts WHERE upload=task.id) AS parts
     ${UPLOAD_TABLE} WHERE task.fingerprint=?`).bind(fingerprint).first<UploadWithParts>();
   function describe(existing: UploadWithParts): UploadPlan {
-    check(existing.state !== 'cancelling' && existing.bytes === bytes && existing.name === fields[0] &&
-      existing.folder === fields[1] && existing.published === fields[2], 409, '已有同一文件的上传任务，请重新打开上传窗口');
+    check(existing.state !== 'cancelling' && existing.bytes === bytes && existing.name === name &&
+      existing.folder === folder && existing.published === published, 409, '已有同一文件的上传任务，请重新打开上传窗口');
     check(existing.part_bytes === null || compact !== undefined, 409, '请刷新后台后继续上传');
     return { id: existing.id, parts: JSON.parse(existing.parts), partSize: sizeOf(existing) };
   }

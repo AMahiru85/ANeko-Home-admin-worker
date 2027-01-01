@@ -42,10 +42,10 @@ export function useEditableList<T, F extends string | boolean, Form>(section: Ex
   const list = useList<T>(section, path);
   const filter = shallowRef<F | null>(null);
   const editor = ref<HTMLDialogElement>();
-  const current = ref(null) as Ref<Form | null>;
+  const form = ref(null) as Ref<Form | null>;
   const busy = ref(false), problem = ref('');
-  async function show(form: Form) {
-    current.value = form;
+  async function show(data: Form) {
+    form.value = data;
     problem.value = '';
     await nextTick();
     editor.value?.showModal();
@@ -67,5 +67,5 @@ export function useEditableList<T, F extends string | boolean, Form>(section: Ex
     } catch (err) { problem.value = errorMessage(err); }
     finally { busy.value = false; }
   }
-  return { ...list, filter, editor, current, busy, problem, show, persist, reset };
+  return { ...list, filter, editor, form, busy, problem, show, persist, reset };
 }

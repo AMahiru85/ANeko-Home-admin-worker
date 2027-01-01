@@ -78,6 +78,14 @@ async function fetchMessage(client: ImapFlow, uid: string, query: FetchQueryObje
   return message;
 }
 
+function readMessage<T>(settings: MailConfig, id: string, query: FetchQueryObject,
+  read: (message: FetchMessageObject, client: ImapFlow, uid: string) => T | Promise<T>) {
+  return connect(settings, async (client, config) => {
+    const { uid } = await select(settings, client, config, id, false);
+    return read(await fetchMessage(client, uid, query), client, uid);
+  });
+}
+
 function summary(message: FetchMessageObject, id: string, folder: Folder): MailItem {
   const { envelope, flags } = message;
   const from = envelope?.from?.[0] ?? envelope?.sender?.[0], address = from?.address || '';
@@ -114,9 +122,7 @@ export async function listImap(c: ApiContext, settings: MailConfig) {
 }
 
 export async function imapBody(settings: MailConfig, id: string) {
-  const source = await connect(settings, async (client, config) => {
-    const { uid } = await select(settings, client, config, id, false);
-    const message = await fetchMessage(client, uid, { source: { start: 0, maxLength: PREVIEW_LIMIT } });
+  const source = await readMessage(settings, id, { source: { start: 0, maxLength: PREVIEW_LIMIT } }, message => {
     check(message.source, 502, '无法读取邮件正文');
     return message.source;
   });
@@ -131,9 +137,7 @@ export async function imapBody(settings: MailConfig, id: string) {
 }
 
 export function imapOriginal(settings: MailConfig, id: string) {
-  return connect(settings, async (client, config) => {
-    const { uid } = await select(settings, client, config, id, false);
-    const info = await fetchMessage(client, uid, { size: true });
+  return readMessage(settings, id, { size: true }, async (info, client, uid) => {
     check(info.size && info.size <= MAIL_RAW_LIMIT, 413, '邮件原件太大，请到邮箱服务商处下载');
     const message = await client.fetchOne(uid, { source: true }, BY_UID);
     check(message && message.source?.length === info.size, 502, '未能读取完整的邮件原件');
@@ -142,9 +146,7 @@ export function imapOriginal(settings: MailConfig, id: string) {
 }
 
 export function imapRecipient(settings: MailConfig, id: string) {
-  return connect(settings, async (client, config) => {
-    const { uid } = await select(settings, client, config, id, false);
-    const message = await fetchMessage(client, uid, { envelope: true });
+  return readMessage(settings, id, { envelope: true }, message => {
     const to = message.envelope?.replyTo?.[0]?.address || message.envelope?.from?.[0]?.address || '';
     check(emailAddress(to), 400, '收件地址无效');
     const messageId = message.envelope?.messageId;

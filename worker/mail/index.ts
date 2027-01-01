@@ -4,7 +4,7 @@ import { bucket, check, flag, input, text, type ApiContext, type Bindings, type 
 import { MAIL_BODY_LIMIT, MAIL_RAW_LIMIT, MAIL_SUBJECT_LIMIT, MAIL_TEXT_LIMIT, type MailItem, type MailPatch } from '../../shared/contracts.ts';
 import { imapBody, imapOriginal, imapRecipient, isImapId, listImap, patchImap } from './imap.ts';
 import { canSendMail, emailAddress, smtpSettings, type MailConfig } from './config.ts';
-import { effectiveMailConfig, mailCanSend } from './settings.ts';
+import { effectiveMailConfig } from './settings.ts';
 
 const mailKey = (id: string) => `mail/${id}.eml`;
 
@@ -38,8 +38,6 @@ export async function listMail(c: ApiContext) {
   if (settings.IMAP_HOST) rows.push(...await listImap(c, settings));
   return c.json(rows.sort((a, b) => b.date.localeCompare(a.date)));
 }
-
-export const mailSettings = async (c: ApiContext) => c.json({ canSend: await mailCanSend(c) });
 
 export async function readMail(c: ApiContext) {
   const id = c.req.param('id')!;

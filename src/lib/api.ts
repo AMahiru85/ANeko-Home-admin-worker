@@ -26,6 +26,11 @@ async function readJson<T>(response: Response): Promise<T> {
   catch { throw new Error('返回的数据格式有误'); }
 }
 
+type WriteMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+const json = (data: object) => ({
+  headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+});
+
 export async function get<T>(path: string, signal?: AbortSignal) {
   return readJson<T>(await request(path, { signal }));
 }
@@ -37,16 +42,24 @@ export async function signInWithAccess() {
 }
 
 export async function post<T>(path: string, data: object, signal?: AbortSignal): Promise<T> {
-  const response = await request(path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal,
-  });
-  return readJson<T>(response);
+  return readJson<T>(await request(path, { method: 'POST', signal, ...json(data) }));
 }
 
-type Transfer = { signal: AbortSignal; progress: (loaded: number) => void };
+export async function write(path: string, method: WriteMethod, data?: object) {
+  await request(path, { method, ...(data && json(data)) });
+}
+
+export type BlobTransfer = { signal: AbortSignal; progress: (loaded: number) => void };
+type UploadMethod = 'POST' | 'PUT';
+
+export async function writeBlob(path: string, method: UploadMethod, file: Blob, meta?: object, transfer?: BlobTransfer) {
+  const headers: Record<string, string> = meta ? { 'X-File-Meta': encodeURIComponent(JSON.stringify(meta)) } : {};
+  if (transfer) return sendBlob(path, method, headers, file, transfer);
+  await request(path, { method, headers, body: file });
+}
 
 // XHR exposes browser upload progress without reading the Blob into JS memory.
-function sendBlob(path: string, method: string, headers: Record<string, string>, file: Blob, { signal, progress }: Transfer) {
+function sendBlob(path: string, method: UploadMethod, headers: Record<string, string>, file: Blob, { signal, progress }: BlobTransfer) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
     const xhr = new XMLHttpRequest();
@@ -65,13 +78,4 @@ function sendBlob(path: string, method: string, headers: Record<string, string>,
     signal.addEventListener('abort', abort, { once: true });
     xhr.send(file);
   });
-}
-
-export async function write(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', data?: object, file?: Blob, transfer?: Transfer) {
-  const headers: Record<string, string> = {};
-  const json = data && JSON.stringify(data);
-  if (file && json) headers['X-File-Meta'] = encodeURIComponent(json);
-  else if (json) headers['Content-Type'] = 'application/json';
-  if (file && transfer) return sendBlob(path, method, headers, file, transfer);
-  await request(path, { method, headers, body: file ?? json });
 }

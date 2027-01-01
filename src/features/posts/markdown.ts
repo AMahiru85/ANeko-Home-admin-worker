@@ -1,4 +1,4 @@
-import { POST_BODY_LIMIT, type Post } from '../../../shared/contracts.ts';
+import { POST_BODY_LIMIT, POST_CATEGORY_LIMIT, POST_SLUG_LIMIT, POST_TITLE_LIMIT, validDay, validSlug, type Post } from '../../../shared/contracts.ts';
 
 export function newPost(): Post {
   return {
@@ -55,15 +55,17 @@ export async function importMarkdown(file: File): Promise<Post> {
 
   const category = meta.category ?? meta.categories;
   post.category = field(Array.isArray(category) ? category[0] : category) || post.category;
-  if (post.title.length > 180 || post.category.length > 48) throw new Error('标题不能超过 180 个字符，分类不能超过 48 个字符');
+  if (post.title.length > POST_TITLE_LIMIT || post.category.length > POST_CATEGORY_LIMIT) {
+    throw new Error(`标题不能超过 ${POST_TITLE_LIMIT} 个字符，分类不能超过 ${POST_CATEGORY_LIMIT} 个字符`);
+  }
   const slug = (field(meta.slug) || stem).toLowerCase();
-  if (slug.length <= 100 && /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(slug)) post.slug = slug;
+  if (slug.length <= POST_SLUG_LIMIT && validSlug(slug)) post.slug = slug;
 
   // Fuwari uses "published" for a date, not permission to publish.
   const date = field(meta.date) || field(meta.published);
   if (date) {
     const day = /^\d{4}-\d{2}-\d{2}(?=$|[T ])/.exec(date)?.[0];
-    if (!day || !Number.isFinite(Date.parse(day)) || !new Date(day).toISOString().startsWith(day)) {
+    if (!day || !validDay(day)) {
       throw new Error('请检查 Markdown 文件中的日期，格式为 YYYY-MM-DD');
     }
     post.date = day;

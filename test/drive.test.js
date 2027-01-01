@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fingerprint, formatBytes, uploadError, validateDriveFile } from '../src/features/files/uploads.ts';
-import { saveFile } from '../src/features/files/files.ts';
+import { fingerprint, uploadDrive, uploadError, validateDriveFile } from '../src/features/files/uploads.ts';
+import { formatBytes } from '../src/features/files/files.ts';
 import { MAX_DRIVE_BYTES, PART_BYTES, SMALL_PART_BYTES, partBytes, partCount, smallPartSize } from '../shared/contracts.ts';
 
-const details = { id: '', name: '  备份.zip  ', folder: ' 存档 ', published: false };
+const details = { name: '  备份.zip  ', folder: ' 存档 ', published: false };
 const metadata = { kind: 'drive', name: '备份.zip', folder: '存档', published: false };
 
 test('drive errors keep user actions visible without exposing service details', () => {
@@ -29,7 +29,7 @@ function source(size) {
   };
 }
 
-test('small drive files use a single request without changing the drive or gallery size limits', async t => {
+test('small drive files use a single request and retain the multipart limits', async t => {
   assert.equal(PART_BYTES, 96 * 1024 ** 2);
   assert.equal(MAX_DRIVE_BYTES, 937.5 * 1024 ** 3);
   assert.equal(partCount(MAX_DRIVE_BYTES), 10000);
@@ -40,15 +40,14 @@ test('small drive files use a single request without changing the drive or galle
   assert.equal(formatBytes(2 * 1024 ** 3), '2.00 GB');
   const file = source(SMALL_PART_BYTES);
   const send = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 201 }));
-  await saveFile('drive', details, file);
+  await uploadDrive(file, details);
   const [path, { method, body, headers }] = send.mock.calls[0].arguments;
   assert.equal(path, '/api/admin/files');
   assert.equal(method, 'POST');
   assert.equal(body, file);
   assert.deepEqual(JSON.parse(decodeURIComponent(headers['X-File-Meta'])), metadata);
   validateDriveFile(source(MAX_DRIVE_BYTES));
-  await assert.rejects(saveFile('drive', details, source(MAX_DRIVE_BYTES + 1)), /文件过大/);
-  assert.throws(() => saveFile('gallery', details, source(PART_BYTES + 1)), /96 MiB/);
+  await assert.rejects(uploadDrive(source(MAX_DRIVE_BYTES + 1), details), /文件过大/);
   assert.equal(send.mock.callCount(), 1);
 });
 
@@ -96,7 +95,7 @@ test('multipart drive sends one slice at a time and retries a transient server e
     if (part === 2 && sent.filter(n => n === part).length === 1) return Response.json({ error: '稍后重试' }, { status: 503 });
     return new Response(null, { status: 204 });
   });
-  await saveFile('drive', details, file);
+  await uploadDrive(file, details);
   assert.equal(peak, 1);
   assert.deepEqual(sent, [1, 2, 2, 3, 4, 5]);
   assert.equal(merged, 1);
@@ -112,10 +111,10 @@ test('a rejected part never triggers a merge; reselecting the file skips all con
     if (fail && path.endsWith('/1')) return Response.json({ error: '没有权限' }, { status: 403 });
     return new Response(null, { status: method === 'PUT' ? 204 : 201 });
   });
-  await assert.rejects(saveFile('drive', details, file), /没有权限/);
+  await assert.rejects(uploadDrive(file, details), /没有权限/);
   assert.deepEqual(sent, ['1']);
   fail = false;
-  await saveFile('drive', details, file);
+  await uploadDrive(file, details);
   assert.deepEqual(sent, ['1', '1', 'complete']);
 });
 
@@ -130,7 +129,7 @@ test('medium drive files start with smaller multipart requests', async t => {
     sent.push([path, body?.size]);
     return new Response(null, { status: method === 'PUT' ? 204 : 201 });
   });
-  await saveFile('drive', details, file);
+  await uploadDrive(file, details);
   assert.deepEqual(sent, [
     [`/api/admin/uploads/task/1?partSize=${SMALL_PART_BYTES}`, SMALL_PART_BYTES],
     [`/api/admin/uploads/task/2?partSize=${SMALL_PART_BYTES}`, 1], ['/api/admin/uploads/task/complete', undefined],
@@ -159,7 +158,7 @@ for (const status of [0, 413]) {
       assert.equal(sent.length, 5);
       return new Response(null, { status: 201 });
     });
-    await saveFile('drive', details, file);
+    await uploadDrive(file, details);
     assert.deepEqual(starts, [[false, starts[0][1]], [true, starts[0][1]]]);
     assert.deepEqual(sent, [[1, 0, PART_BYTES], [1, 0, SMALL_PART_BYTES], [2, SMALL_PART_BYTES, SMALL_PART_BYTES],
       [3, SMALL_PART_BYTES * 2, SMALL_PART_BYTES], [4, PART_BYTES, 17]]);
@@ -177,6 +176,6 @@ test('renegotiation resumes the original layout if a lost response actually save
     if (path.endsWith('/2')) assert.deepEqual(body, { start: PART_BYTES, size: 17 });
     return new Response(null, { status: method === 'PUT' ? 204 : 201 });
   });
-  await saveFile('drive', details, file);
+  await uploadDrive(file, details);
   assert.deepEqual(sent, ['1', '2', 'complete']);
 });

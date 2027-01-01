@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deletePhotos, saveFile, savePhotos } from '../src/features/files/files.ts';
+import { deletePhotos, savePhotos } from '../src/features/files/files.ts';
+import { PART_BYTES } from '../shared/contracts.ts';
 
 const photo = (name, published = false) => ({
   id: '', name, published, folder: '旅行', src: 'blob:preview', file: new File([name], `${name}.jpg`),
@@ -49,8 +50,18 @@ test('editing photos sends only their individual fields and isolates invalid row
     { path: '/api/admin/files/a', method: 'PUT', data: { name: '海边', folder: '旅行', published: true } },
     { path: '/api/admin/files/c', method: 'PUT', data: { name: '春天', folder: '随拍', published: false } },
   ]);
-  assert.throws(() => saveFile('gallery', photo('空'), new File([], 'empty.jpg')), /非空/);
-  assert.throws(() => saveFile('gallery', photo('大'), { size: 96 * 1024 * 1024 + 1 }), /96 MiB/);
+});
+
+test('a gallery batch rejects empty and oversized photos without sending them', async t => {
+  const send = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected request'); });
+  const photos = [
+    { ...photo('空'), file: new File([], 'empty.jpg') },
+    { ...photo('大'), file: { size: PART_BYTES + 1 } },
+  ];
+  assert.deepEqual(await savePhotos(photos, () => {}), photos);
+  assert.match(photos[0].error, /非空/);
+  assert.match(photos[1].error, /96 MiB/);
+  assert.equal(send.mock.callCount(), 0);
 });
 
 test('deleting selected photos limits concurrent requests and retries only the failed originals', async t => {

@@ -39,6 +39,14 @@ test('explicit dates keep the authored day and a distinct heading stays in the b
   assert.equal(post.body, '# 章节\n正文');
 });
 
+test('shared post limits keep invalid slugs and oversized fields out of imported forms', async () => {
+  const { slug, date } = await read('---\nslug: has spaces\ndate: 2024-02-29\n---\n正文');
+  assert.equal(slug, '');
+  assert.equal(date, '2024-02-29');
+  await assert.rejects(read('---\ncategory: ' + '甲'.repeat(49) + '\n---\n正文'), /分类不能超过 48 个字符/);
+  await assert.rejects(read('# ' + '甲'.repeat(181) + '\n\n正文'), /标题不能超过 180 个字符/);
+});
+
 test('rejects unsupported, empty, malformed or oversized imports instead of truncating them', async () => {
   await assert.rejects(read('正文', 'note.txt'), /\.md/);
   await assert.rejects(read(' \n\t '), /正文/);

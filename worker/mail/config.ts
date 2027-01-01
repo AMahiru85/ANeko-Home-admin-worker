@@ -1,4 +1,5 @@
 import { check, type Bindings } from '../http.ts';
+import { IMAP_DEFAULT_PORT, SMTP_DEFAULT_PORT } from '../../shared/contracts.ts';
 
 export type MailConfig = Pick<Bindings, 'EMAIL' | 'MAIL_FROM' |
   'IMAP_HOST' | 'IMAP_PORT' | 'IMAP_USER' | 'IMAP_PASSWORD' | 'IMAP_ARCHIVE' | 'IMAP_TRASH' |
@@ -19,14 +20,14 @@ function service(hostValue: string, portValue: string | undefined, standardPort:
 
 export function imapSettings(env: MailConfig) {
   if (!env.IMAP_HOST) return;
-  const config = service(env.IMAP_HOST, env.IMAP_PORT, 993, env.IMAP_USER?.trim(), env.IMAP_PASSWORD);
+  const config = service(env.IMAP_HOST, env.IMAP_PORT, IMAP_DEFAULT_PORT, env.IMAP_USER?.trim(), env.IMAP_PASSWORD);
   check(config, 503, 'IMAP 未配置完整，请检查后台邮箱设置');
   return config;
 }
 
 export function smtpSettings(env: MailConfig) {
   if (!env.SMTP_HOST) return;
-  const config = service(env.SMTP_HOST, env.SMTP_PORT, 465,
+  const config = service(env.SMTP_HOST, env.SMTP_PORT, SMTP_DEFAULT_PORT,
     env.SMTP_USER?.trim() || env.IMAP_USER?.trim(), env.SMTP_PASSWORD ?? env.IMAP_PASSWORD);
   const from = env.MAIL_FROM?.trim() || config?.auth.user;
   if (!config || !from || !emailAddress(from)) return;

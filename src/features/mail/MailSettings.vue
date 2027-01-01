@@ -2,7 +2,7 @@
 import { computed, onScopeDispose, ref } from 'vue';
 import { Save } from '@lucide/vue';
 import { errorMessage, get, post } from '../../lib/api';
-import type { MailSettingsFields, MailSettingsView } from '../../../shared/contracts';
+import { IMAP_DEFAULT_PORT, SMTP_DEFAULT_PORT, type MailSettingsFields, type MailSettingsView } from '../../../shared/contracts';
 import EditorHeader from '../../components/EditorHeader.vue';
 
 const emit = defineEmits<{ saved: [canSend: boolean, reset: boolean] }>();
@@ -51,9 +51,10 @@ async function save(reset = false) {
   problem.value = '';
   const { signal } = request = new AbortController();
   try {
-    const result = reset ? await post<MailSettingsView>(SETTINGS + '/reset', {}, signal) :
-      await post<MailSettingsView>(SETTINGS, { ...fields.value, imapPassword: imapPassword.value,
-        smtpPassword: reuseImap.value ? null : smtpPassword.value }, signal);
+    const path = reset ? SETTINGS + '/reset' : SETTINGS;
+    const data = reset ? {} : { ...fields.value, imapPassword: imapPassword.value,
+      smtpPassword: reuseImap.value ? null : smtpPassword.value };
+    const result = await post<MailSettingsView>(path, data, signal);
     if (signal.aborted) return;
     imapPassword.value = smtpPassword.value = '';
     dialog.value?.close();
@@ -79,7 +80,7 @@ async function save(reset = false) {
               <h3 id="imap-settings-title">收信 · IMAP</h3>
               <div class="address">
                 <label>IMAP 服务器<input v-model.trim="fields.imapHost" placeholder="imap.example.com" maxlength="253" autocapitalize="none" spellcheck="false"></label>
-                <label>端口<input v-model.trim="fields.imapPort" placeholder="993" inputmode="numeric" maxlength="5"></label>
+                <label>端口<input v-model.trim="fields.imapPort" :placeholder="String(IMAP_DEFAULT_PORT)" inputmode="numeric" maxlength="5"></label>
               </div>
               <label>IMAP 账号<input v-model.trim="fields.imapUser" placeholder="通常为完整邮箱地址" maxlength="320" :required="!!fields.imapHost" autocapitalize="none" spellcheck="false"></label>
               <label>IMAP 授权码<input v-model="imapPassword" type="password" autocomplete="new-password" maxlength="1024"
@@ -89,7 +90,7 @@ async function save(reset = false) {
               <h3 id="smtp-settings-title">发信 · SMTP</h3>
               <div class="address">
                 <label>SMTP 服务器<input v-model.trim="fields.smtpHost" placeholder="smtp.example.com" maxlength="253" autocapitalize="none" spellcheck="false"></label>
-                <label>端口<input v-model.trim="fields.smtpPort" placeholder="465" inputmode="numeric" maxlength="5"></label>
+                <label>端口<input v-model.trim="fields.smtpPort" :placeholder="String(SMTP_DEFAULT_PORT)" inputmode="numeric" maxlength="5"></label>
               </div>
               <label>SMTP 账号<input v-model.trim="fields.smtpUser" placeholder="留空时使用 IMAP 账号" maxlength="320"
                 :required="!!fields.smtpHost && !fields.imapHost" autocapitalize="none" spellcheck="false"></label>

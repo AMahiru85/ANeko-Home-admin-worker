@@ -1,5 +1,5 @@
 import { imageSize } from 'image-size';
-import { bucket as getBucket, check, flag, input, isRecord, text, type ApiContext, type DbRow } from '../http.ts';
+import { bucket as getBucket, check, flag, input, isRecord, text, withPublished, type ApiContext, type DbRow } from '../http.ts';
 import { PART_BYTES, type FileKind, type StoredFile } from '../../shared/contracts.ts';
 
 type PublicFile = Pick<StoredFile, 'id' | 'name' | 'folder' | 'width' | 'height' | 'bytes'>;
@@ -109,7 +109,7 @@ export async function adminFiles(c: ApiContext) {
   check(kind === 'gallery' || kind === 'drive');
   const { results } = await c.get('db').prepare(`SELECT id, name, folder, published, bytes, width, height
     FROM files WHERE kind=? ORDER BY created DESC`).bind(kind).all<DbRow<StoredFile>>();
-  return c.json(results.map(row => ({ ...row, published: !!row.published })));
+  return c.json(results.map(withPublished));
 }
 
 export function publicFiles(kind: FileKind) {

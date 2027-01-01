@@ -29,6 +29,8 @@ export type Bindings = {
 export type ApiEnv = { Bindings: Bindings; Variables: { db: D1Database; session: string; url: URL } };
 export type ApiContext = Context<ApiEnv>;
 export type DbRow<T> = { [K in keyof T]: T[K] extends boolean ? 0 | 1 : T[K] };
+export const withPublished = <T extends { published: 0 | 1 }>(row: T): Omit<T, 'published'> & { published: boolean } =>
+  ({ ...row, published: !!row.published });
 
 export function check(condition: unknown, status: HTTPException['status'] = 400, message = '请检查输入内容'): asserts condition {
   if (!condition) throw new HTTPException(status, { message });

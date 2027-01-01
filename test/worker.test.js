@@ -605,6 +605,18 @@ test('blog: Markdown preserves indentation, empty lines and hard breaks without 
   assert.equal((await admin(path, 'DELETE')).status, 204);
 });
 
+test('the blog API applies the same date, slug and field limits as Markdown import', async () => {
+  const fields = { slug: 'post-limits', title: '标题', category: '随笔', date: '2026-12-12', published: false, body: '' };
+  for (const [patch, error] of [
+    [{ date: '2026-02-29' }, '日期无效'], [{ slug: 'has spaces' }, '短地址请用小写字母、数字和连接符'],
+    [{ title: '甲'.repeat(181) }, '请检查输入内容'], [{ category: '甲'.repeat(49) }, '请检查输入内容'],
+  ]) {
+    const response = await admin('admin/posts', 'POST', { ...fields, ...patch });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error });
+  }
+});
+
 test('editing a post uses one set of fields and leaves legacy values untouched', async () => {
   const post = { slug: 'sky', date: '2026-12-12', title: '天', category: '随笔', body: '云', published: true };
   const { id } = await (await admin('admin/posts', 'POST', post)).json();

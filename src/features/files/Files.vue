@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { Check, CloudUpload, Download, File, ListChecks, LockKeyhole, Save, Trash2, X } from '@lucide/vue';
-import { deleteFile, FILES, fileUrl, preview, saveFile } from './files';
-import { formatBytes } from './uploads';
+import { deleteFile, editFile, FILES, fileUrl, formatBytes, preview } from './files';
 import { useEditableList } from '../../lib/list';
 import type { FileFields, FileKind, StoredFile } from '../../../shared/contracts';
 import Toolbar from '../../components/Toolbar.vue';
@@ -15,7 +14,7 @@ import DriveUpload from './DriveUpload.vue';
 const { kind } = defineProps<{ kind: FileKind }>();
 const gallery = kind === 'gallery';
 const { items, loading, error, reload, term, filter, reverse, matches, filtered,
-  editor, current, busy, problem, show, persist, reset } =
+  editor, form, busy, problem, show, persist, reset } =
   useEditableList<StoredFile, string, FileFields>(kind, `${FILES}?kind=${kind}`);
 const folders = computed(() => [...new Set(items.value.map(item => item.folder))]);
 const filters = computed(() => [{ label: '全部', value: null }, ...folders.value.map(value => ({ value, label: value || '根目录' }))]);
@@ -89,11 +88,11 @@ function closeDelete(failed?: string[]) {
   if (failed.length) void reload();
 }
 function save() {
-  const data = current.value;
-  if (data) return persist(() => saveFile(kind, data));
+  const data = form.value;
+  if (data) return persist(() => editFile(kind, data));
 }
 function removeCurrent() {
-  const item = items.value.find(row => row.id === current.value?.id);
+  const item = items.value.find(row => row.id === form.value?.id);
   if (!item || busy.value) return;
   if (gallery) deleting.value = [item];
   else if (confirm(`永久删除「${item.name}」及其原件？`)) return persist(() => deleteFile(item.id));
@@ -147,20 +146,20 @@ function removeCurrent() {
   <PhotoBatch v-if="batch" :items="batch" :folders="folders" :folder="filter ?? '未分类'" @close="closeBatch" />
   <PhotoDelete v-if="deleting" :items="deleting" :hidden-count="hiddenCount" @close="closeDelete" />
   <DriveUpload v-if="driveUpload" :folders="folders" :folder="filter ?? ''" @close="closeBatch" />
-  <dialog ref="editor" @close="current = null" @cancel="busy && $event.preventDefault()">
-    <form v-if="current" class="editor file-form" @submit.prevent="save()">
+  <dialog ref="editor" @close="form = null" @cancel="busy && $event.preventDefault()">
+    <form v-if="form" class="editor file-form" @submit.prevent="save()">
       <EditorHeader :busy="busy" :title="gallery ? '编辑图片' : '编辑文件'" @close="editor?.close()" />
       <label>{{ gallery ? '标题' : '文件名' }}
-        <input v-model="current.name" :placeholder="gallery ? '照片标题' : '文件名'" required maxlength="200">
+        <input v-model="form.name" :placeholder="gallery ? '照片标题' : '文件名'" required maxlength="200">
       </label>
       <label>{{ gallery ? '分类' : '文件夹' }}
-        <input v-model="current.folder" list="folders" :placeholder="gallery ? '未分类' : '根目录'" :required="gallery" maxlength="80">
+        <input v-model="form.folder" list="folders" :placeholder="gallery ? '未分类' : '根目录'" :required="gallery" maxlength="80">
       </label>
       <datalist id="folders"><option v-for="folder in folders" :key="folder" :value="folder" /></datalist>
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       <footer>
         <button type="button" class="danger" :title="gallery ? '删除照片' : '删除文件'" :aria-label="gallery ? '删除照片' : '删除文件'" :disabled="busy" @click="removeCurrent"><Trash2 /></button>
-        <label class="check"><input type="checkbox" v-model="current.published">公开</label>
+        <label class="check"><input type="checkbox" v-model="form.published">公开</label>
         <button class="primary" :disabled="busy"><Save />{{ busy ? '处理中…' : '保存' }}</button>
       </footer>
     </form>

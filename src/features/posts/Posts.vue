@@ -4,7 +4,7 @@ import { ChevronRight, FileUp, Plus, Save, Trash2 } from '@lucide/vue';
 import { errorMessage, get, write } from '../../lib/api';
 import { useEditableList } from '../../lib/list';
 import { importMarkdown, newPost } from './markdown';
-import type { Post, PostSummary } from '../../../shared/contracts';
+import { POST_CATEGORY_LIMIT, POST_SLUG_LIMIT, POST_TITLE_LIMIT, type Post, type PostSummary } from '../../../shared/contracts';
 import Toolbar from '../../components/Toolbar.vue';
 import ListStatus from '../../components/ListStatus.vue';
 import EditorHeader from '../../components/EditorHeader.vue';
@@ -13,7 +13,7 @@ import MarkdownEditor from './MarkdownEditor.vue';
 const POSTS = 'admin/posts';
 const postPath = (id: string) => id ? POSTS + '/' + id : POSTS;
 const { loading, error, reload, term, filter, reverse, matches, filtered,
-  editor, current: post, busy, problem, show, persist } =
+  editor, form: post, busy, problem, show, persist } =
   useEditableList<PostSummary, boolean, Post>('blog', POSTS);
 const filters = [{ label: '全部', value: null }, { label: '已发布', value: true }, { label: '草稿', value: false }];
 const years = computed(() => {
@@ -87,13 +87,13 @@ function close() {
   if (!busy.value && (unchanged() || confirm('放弃未保存的修改？'))) editor.value?.close();
 }
 function save(remove = false) {
-  const p = post.value;
-  if (!p || busy.value || (remove && !confirm(`永久删除「${p.title}」？`))) return;
-  if (!remove && (!p.title.trim() || !p.category.trim() || (p.published && !p.body.trim()))) {
+  const draft = post.value;
+  if (!draft || busy.value || (remove && !confirm(`永久删除「${draft.title}」？`))) return;
+  if (!remove && (!draft.title.trim() || !draft.category.trim() || (draft.published && !draft.body.trim()))) {
     problem.value = '请填写标题和分类，发布时还需要正文';
     return;
   }
-  const { id, ...fields } = p;
+  const { id, ...fields } = draft;
   const path = postPath(id);
   if (remove) return persist(() => write(path, 'DELETE'));
   fields.slug ||= crypto.randomUUID();
@@ -129,10 +129,10 @@ function save(remove = false) {
       <p v-if="uploadError" class="error upload-error" role="alert">{{ uploadError }}</p>
       <div class="properties">
         <label>日期<input type="date" v-model="post.date" required></label>
-        <label>分类<input v-model="post.category" placeholder="例如：随笔" maxlength="48" required></label>
-        <label>短地址<input v-model.trim="post.slug" placeholder="自动生成" :required="!!post.id" maxlength="100"></label>
+        <label>分类<input v-model="post.category" placeholder="例如：随笔" :maxlength="POST_CATEGORY_LIMIT" required></label>
+        <label>短地址<input v-model.trim="post.slug" placeholder="自动生成" :required="!!post.id" :maxlength="POST_SLUG_LIMIT"></label>
       </div>
-      <input class="headline" v-model="post.title" placeholder="文章标题" aria-label="文章标题" maxlength="180" required>
+      <input class="headline" v-model="post.title" placeholder="文章标题" aria-label="文章标题" :maxlength="POST_TITLE_LIMIT" required>
       <MarkdownEditor :key="revision" v-model="post.body" />
       <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       <footer>

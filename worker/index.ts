@@ -6,7 +6,7 @@ import { beginAccess, findSession, finishAccess, login, loginChallenge, logout, 
 import { adminPosts, adminPost, savePost, deletePost, listPosts, article } from './posts.ts';
 import { adminFiles, upload, editFile, deleteFile, publicFiles, serveFile } from './files/index.ts';
 import { abortUpload, finishUpload, pendingUploads, startUpload, uploadPart } from './files/uploads.ts';
-import { receive, listMail, readMail, mailSettings, composeMail, updateMail, reply, original } from './mail/index.ts';
+import { receive, listMail, readMail, composeMail, updateMail, reply, original } from './mail/index.ts';
 import { adminMailSettings, mailCanSend, resetMailSettings, saveMailSettings } from './mail/settings.ts';
 import type { Summary } from '../shared/contracts.ts';
 
@@ -43,7 +43,7 @@ api.get('/session/access/callback', finishAccess);
 api.delete('/session', requireAdmin, logout);
 
 mail.use('/*', requireAdmin, initStorage);
-mail.get('/settings', mailSettings);
+mail.get('/settings', async c => c.json({ canSend: await mailCanSend(c) }));
 mail.post('/compose', jsonLimit, composeMail);
 mail.get('/messages', listMail);
 mail.get('/messages/:id', readMail);
